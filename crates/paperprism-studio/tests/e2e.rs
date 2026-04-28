@@ -99,7 +99,9 @@ async fn start_run_then_subscribe_to_events() {
 #[tokio::test]
 async fn keys_list_returns_array() {
     let addr = spawn_server().await;
-    let resp = reqwest::get(format!("http://{addr}/api/keys")).await.unwrap();
+    let resp = reqwest::get(format!("http://{addr}/api/keys"))
+        .await
+        .unwrap();
     assert!(resp.status().is_success());
     let v: serde_json::Value = resp.json().await.unwrap();
     let arr = v.as_array().expect("array");
@@ -139,7 +141,9 @@ async fn keys_set_keyless_provider_400() {
 #[tokio::test]
 async fn system_info_reports_arch_and_providers() {
     let addr = spawn_server().await;
-    let resp = reqwest::get(format!("http://{addr}/api/system")).await.unwrap();
+    let resp = reqwest::get(format!("http://{addr}/api/system"))
+        .await
+        .unwrap();
     assert!(resp.status().is_success());
     let v: serde_json::Value = resp.json().await.unwrap();
     assert!(v["os"].is_string());
@@ -163,13 +167,15 @@ async fn system_info_reports_arch_and_providers() {
     ] {
         assert!(names.contains(expected), "missing provider {expected}");
     }
-    let mflux = providers
-        .iter()
-        .find(|p| p["provider"] == "mflux")
-        .unwrap();
+    let mflux = providers.iter().find(|p| p["provider"] == "mflux").unwrap();
     if !v["is_apple_silicon"].as_bool().unwrap() {
         assert_eq!(mflux["available"], false);
-        assert!(mflux["reason"].as_str().unwrap_or("").contains("Apple Silicon"));
+        assert!(
+            mflux["reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Apple Silicon")
+        );
     }
 }
 
@@ -188,10 +194,7 @@ async fn mflux_variants_catalog_returns_seventeen() {
     assert!(slugs.contains(&"z-image-turbo"));
     assert!(slugs.contains(&"flux2-klein-4b"));
     assert!(slugs.contains(&"depth-pro"));
-    let flux2 = arr
-        .iter()
-        .find(|e| e["slug"] == "flux2-klein-4b")
-        .unwrap();
+    let flux2 = arr.iter().find(|e| e["slug"] == "flux2-klein-4b").unwrap();
     assert_eq!(flux2["takes_negative_prompt"], false);
     assert_eq!(flux2["binary"], "mflux-generate-flux2");
     assert_eq!(flux2["model_arg"], "flux2-klein-4b");

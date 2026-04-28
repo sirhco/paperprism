@@ -66,9 +66,10 @@ pub enum MfluxTask {
     Depth,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MfluxVariant {
+    #[default]
     Flux1,
     ZImage,
     ZImageTurbo,
@@ -534,12 +535,6 @@ impl std::str::FromStr for MfluxVariant {
             }
         }
         Err(format!("unknown mflux variant: {s}"))
-    }
-}
-
-impl Default for MfluxVariant {
-    fn default() -> Self {
-        Self::Flux1
     }
 }
 

@@ -575,7 +575,13 @@ pub fn Settings() -> impl IntoView {
             });
         }
         let _ = (raw_config, vlm_provider, vlm_model, img_provider, img_model);
-        let _ = (ollama_url, shimmy_url, vertex_project, vertex_location, mflux);
+        let _ = (
+            ollama_url,
+            shimmy_url,
+            vertex_project,
+            vertex_location,
+            mflux,
+        );
         let _ = (set_status, set_raw_config);
     };
 
@@ -791,7 +797,7 @@ fn render_install_hint(
     let Some(p) = probe else {
         return view! { <span></span> }.into_any();
     };
-    if p.available && p.models.len() > 0 && matches!(p.provider.as_str(), "ollama" | "shimmy") {
+    if p.available && !p.models.is_empty() && matches!(p.provider.as_str(), "ollama" | "shimmy") {
         let count = p.models.len();
         return view! {
             <p class="muted" style="margin-top:8px">
@@ -844,10 +850,11 @@ fn render_mflux_block(
     let caps = move || current_variant().caps();
 
     // Helpers that bind <input> to a single MfluxOptions field.
-    let set_str_field = |get_field: fn(&paperprism_core::MfluxOptions) -> String,
-                         set_field: fn(&mut paperprism_core::MfluxOptions, String)| {
-        let _ = (get_field, set_field);
-    };
+    let set_str_field =
+        |get_field: fn(&paperprism_core::MfluxOptions) -> String,
+         set_field: fn(&mut paperprism_core::MfluxOptions, String)| {
+            let _ = (get_field, set_field);
+        };
     let _ = set_str_field;
 
     view! {
@@ -1169,12 +1176,11 @@ fn render_provider_options(
                 if role_disabled {
                     return label_s.to_string();
                 }
-                match system.get().as_ref().and_then(|s| {
-                    s.providers
-                        .iter()
-                        .find(|p| p.provider == name_s)
-                        .cloned()
-                }) {
+                match system
+                    .get()
+                    .as_ref()
+                    .and_then(|s| s.providers.iter().find(|p| p.provider == name_s).cloned())
+                {
                     Some(p) if !p.available => format!("{label_s} — not available"),
                     _ => label_s.to_string(),
                 }
@@ -1204,14 +1210,30 @@ fn apply_config(
 ) {
     use leptos::prelude::{Set, Update};
     let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
-    if let Some(v) = cfg.pointer("/vlm/provider") { set_vlm_provider.set(s(v)); }
-    if let Some(v) = cfg.pointer("/vlm/model") { set_vlm_model.set(s(v)); }
-    if let Some(v) = cfg.pointer("/image_gen/provider") { set_img_provider.set(s(v)); }
-    if let Some(v) = cfg.pointer("/image_gen/model") { set_img_model.set(s(v)); }
-    if let Some(v) = cfg.pointer("/providers/ollama/base_url") { set_ollama_url.set(s(v)); }
-    if let Some(v) = cfg.pointer("/providers/shimmy/base_url") { set_shimmy_url.set(s(v)); }
-    if let Some(v) = cfg.pointer("/providers/gemini_vertex/project") { set_vertex_project.set(s(v)); }
-    if let Some(v) = cfg.pointer("/providers/gemini_vertex/location") { set_vertex_location.set(s(v)); }
+    if let Some(v) = cfg.pointer("/vlm/provider") {
+        set_vlm_provider.set(s(v));
+    }
+    if let Some(v) = cfg.pointer("/vlm/model") {
+        set_vlm_model.set(s(v));
+    }
+    if let Some(v) = cfg.pointer("/image_gen/provider") {
+        set_img_provider.set(s(v));
+    }
+    if let Some(v) = cfg.pointer("/image_gen/model") {
+        set_img_model.set(s(v));
+    }
+    if let Some(v) = cfg.pointer("/providers/ollama/base_url") {
+        set_ollama_url.set(s(v));
+    }
+    if let Some(v) = cfg.pointer("/providers/shimmy/base_url") {
+        set_shimmy_url.set(s(v));
+    }
+    if let Some(v) = cfg.pointer("/providers/gemini_vertex/project") {
+        set_vertex_project.set(s(v));
+    }
+    if let Some(v) = cfg.pointer("/providers/gemini_vertex/location") {
+        set_vertex_location.set(s(v));
+    }
     if let Some(m) = cfg.pointer("/providers/mflux") {
         if let Ok(opts) = serde_json::from_value::<paperprism_core::MfluxOptions>(m.clone()) {
             mflux.update(|m| *m = opts);
@@ -1276,7 +1298,10 @@ fn patch_config(
     }
 }
 
-#[cfg_attr(not(all(feature = "hydrate", target_arch = "wasm32")), allow(unused_variables))]
+#[cfg_attr(
+    not(all(feature = "hydrate", target_arch = "wasm32")),
+    allow(unused_variables)
+)]
 fn save_key(
     provider: String,
     key: String,
@@ -1306,7 +1331,10 @@ fn save_key(
     }
 }
 
-#[cfg_attr(not(all(feature = "hydrate", target_arch = "wasm32")), allow(unused_variables))]
+#[cfg_attr(
+    not(all(feature = "hydrate", target_arch = "wasm32")),
+    allow(unused_variables)
+)]
 fn remove_key(
     provider: String,
     set_status: leptos::prelude::WriteSignal<Option<(bool, String)>>,

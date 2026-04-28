@@ -42,11 +42,20 @@ pub async fn probe(cfg: &CliConfig) -> SystemInfo {
         ollama,
         shimmy,
         mflux,
-        cloud("gemini_direct", "Set GOOGLE_API_KEY in Settings → API keys."),
-        cloud("gemini_vertex", "Run `gcloud auth application-default login` and set project + location below."),
+        cloud(
+            "gemini_direct",
+            "Set GOOGLE_API_KEY in Settings → API keys.",
+        ),
+        cloud(
+            "gemini_vertex",
+            "Run `gcloud auth application-default login` and set project + location below.",
+        ),
         cloud("openai", "Set OPENAI_API_KEY in Settings → API keys."),
         cloud("anthropic", "Set ANTHROPIC_API_KEY in Settings → API keys."),
-        cloud("openrouter", "Set OPENROUTER_API_KEY in Settings → API keys."),
+        cloud(
+            "openrouter",
+            "Set OPENROUTER_API_KEY in Settings → API keys.",
+        ),
     ];
 
     SystemInfo {

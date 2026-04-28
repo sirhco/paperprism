@@ -106,13 +106,10 @@ impl MfluxProvider {
                 .into_owned(),
             None => caps.binary.into(),
         };
-        // Sidecar is only supported for the legacy Flux1 binary — every
-        // variant-specific console script lacks --serve.
-        let mode = if matches!(variant, MfluxVariant::Flux1) {
-            MfluxMode::Shell
-        } else {
-            MfluxMode::Shell
-        };
+        // Always use shell mode from `from_cfg`. Sidecar mode requires the
+        // legacy `mflux-generate --serve` flag and stays opt-in via
+        // `MfluxProvider::with_mode(MfluxMode::Sidecar)`.
+        let mode = MfluxMode::Shell;
         Self {
             bin,
             workdir: std::env::temp_dir(),
@@ -170,10 +167,7 @@ impl ImageGenProvider for MfluxProvider {
 
 /// Stage `reference_images` to disk so variants that need `--image-path(s)`
 /// can pass real filesystem paths to mflux.
-async fn stage_refs(
-    workdir: &Path,
-    refs: &[ImageData],
-) -> Result<Vec<PathBuf>, ProviderError> {
+async fn stage_refs(workdir: &Path, refs: &[ImageData]) -> Result<Vec<PathBuf>, ProviderError> {
     let mut paths = Vec::with_capacity(refs.len());
     for (i, img) in refs.iter().enumerate() {
         let ext = match img.mime.as_str() {
@@ -185,7 +179,7 @@ async fn stage_refs(
         tokio::fs::write(&p, &img.bytes)
             .await
             .map_err(|e| ProviderError::Transport(format!("write ref image: {e}")))?;
-    paths.push(p);
+        paths.push(p);
     }
     Ok(paths)
 }
@@ -227,15 +221,15 @@ pub fn build_argv(
     if caps.takes_prompt && !req.prompt.is_empty() {
         push_pair(&mut a, "--prompt", req.prompt.clone().into());
     }
-    if caps.takes_prompt_file {
-        if let Some(p) = &opts.prompt_file {
-            push_pair(&mut a, "--prompt-file", p.clone().into());
-        }
+    if caps.takes_prompt_file
+        && let Some(p) = &opts.prompt_file
+    {
+        push_pair(&mut a, "--prompt-file", p.clone().into());
     }
-    if caps.takes_negative_prompt {
-        if let Some(np) = &opts.negative_prompt {
-            push_pair(&mut a, "--negative-prompt", np.clone().into());
-        }
+    if caps.takes_negative_prompt
+        && let Some(np) = &opts.negative_prompt
+    {
+        push_pair(&mut a, "--negative-prompt", np.clone().into());
     }
 
     if caps.takes_dimensions {
@@ -258,10 +252,10 @@ pub fn build_argv(
             push_pair(&mut a, "--guidance", format!("{g}").into());
         }
     }
-    if caps.takes_quantize {
-        if let Some(q) = opts.quantize {
-            push_pair(&mut a, "--quantize", q.to_string().into());
-        }
+    if caps.takes_quantize
+        && let Some(q) = opts.quantize
+    {
+        push_pair(&mut a, "--quantize", q.to_string().into());
     }
     if caps.takes_lora && !opts.lora_paths.is_empty() {
         a.push("--lora-paths".into());
@@ -275,31 +269,31 @@ pub fn build_argv(
             }
         }
     }
-    if caps.takes_resolution {
-        if let Some(r) = &opts.resolution {
-            push_pair(&mut a, "--resolution", r.clone().into());
-        }
+    if caps.takes_resolution
+        && let Some(r) = &opts.resolution
+    {
+        push_pair(&mut a, "--resolution", r.clone().into());
     }
-    if caps.takes_softness {
-        if let Some(s) = opts.softness {
-            push_pair(&mut a, "--softness", format!("{s}").into());
-        }
+    if caps.takes_softness
+        && let Some(s) = opts.softness
+    {
+        push_pair(&mut a, "--softness", format!("{s}").into());
     }
     if caps.takes_low_ram && opts.low_ram == Some(true) {
         a.push("--low-ram".into());
     }
-    if caps.takes_mlx_cache_limit {
-        if let Some(c) = opts.mlx_cache_limit_gb {
-            push_pair(&mut a, "--mlx-cache-limit-gb", c.to_string().into());
-        }
+    if caps.takes_mlx_cache_limit
+        && let Some(c) = opts.mlx_cache_limit_gb
+    {
+        push_pair(&mut a, "--mlx-cache-limit-gb", c.to_string().into());
     }
     if caps.takes_metadata && opts.metadata == Some(true) {
         a.push("--metadata".into());
     }
-    if caps.takes_mask {
-        if let Some(p) = &opts.mask_path {
-            push_pair(&mut a, "--mask-path", p.clone().into());
-        }
+    if caps.takes_mask
+        && let Some(p) = &opts.mask_path
+    {
+        push_pair(&mut a, "--mask-path", p.clone().into());
     }
     if caps.takes_refs && !ref_paths.is_empty() {
         // Variants that take a single image use `--image-path`; variants that
@@ -510,7 +504,9 @@ mod argv_tests {
     }
 
     fn argv_strs(av: &[OsString]) -> Vec<String> {
-        av.iter().map(|s| s.to_string_lossy().into_owned()).collect()
+        av.iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect()
     }
 
     #[test]
@@ -523,16 +519,22 @@ mod argv_tests {
         assert!(s.iter().any(|x| x == "--prompt"));
         assert!(s.iter().any(|x| x == "a cat"));
         assert_eq!(
-            s.iter().position(|x| x == "--steps").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--steps")
+                .map(|i| s[i + 1].clone()),
             Some("9".into()),
             "got: {s:?}"
         );
         assert_eq!(
-            s.iter().position(|x| x == "--seed").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--seed")
+                .map(|i| s[i + 1].clone()),
             Some("42".into())
         );
         assert_eq!(
-            s.iter().position(|x| x == "--output").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--output")
+                .map(|i| s[i + 1].clone()),
             Some("/tmp/x.png".into())
         );
     }
@@ -553,7 +555,9 @@ mod argv_tests {
         );
         // Model arg from caps.
         assert_eq!(
-            s.iter().position(|x| x == "--model").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--model")
+                .map(|i| s[i + 1].clone()),
             Some("flux2-klein-4b".into())
         );
     }
@@ -572,15 +576,21 @@ mod argv_tests {
         let av = build_argv(MfluxVariant::Seedvr2_3b, &opts, &r, &out, &refs);
         let s = argv_strs(&av);
         assert_eq!(
-            s.iter().position(|x| x == "--image-path").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--image-path")
+                .map(|i| s[i + 1].clone()),
             Some("/tmp/in.png".into())
         );
         assert_eq!(
-            s.iter().position(|x| x == "--resolution").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--resolution")
+                .map(|i| s[i + 1].clone()),
             Some("2x".into())
         );
         assert_eq!(
-            s.iter().position(|x| x == "--softness").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--softness")
+                .map(|i| s[i + 1].clone()),
             Some("0.5".into())
         );
         assert!(s.iter().any(|x| x == "--low-ram"));
@@ -598,7 +608,9 @@ mod argv_tests {
         let av = build_argv(MfluxVariant::Fibo, &opts, &r, &out, &[]);
         let s = argv_strs(&av);
         assert_eq!(
-            s.iter().position(|x| x == "--prompt-file").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--prompt-file")
+                .map(|i| s[i + 1].clone()),
             Some("p.json".into())
         );
         assert!(s.iter().any(|x| x == "--metadata"));
@@ -636,7 +648,9 @@ mod argv_tests {
             "depth-pro ignores --output; got {s:?}"
         );
         assert_eq!(
-            s.iter().position(|x| x == "--image-path").map(|i| s[i + 1].clone()),
+            s.iter()
+                .position(|x| x == "--image-path")
+                .map(|i| s[i + 1].clone()),
             Some("/tmp/photo.png".into())
         );
     }

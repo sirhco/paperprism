@@ -190,8 +190,8 @@ pub async fn keys_set(
 }
 
 pub async fn system_info() -> Result<Json<crate::dto::SystemInfo>, ApiError> {
-    let cfg = paperprism_config::load_or_default()
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let cfg =
+        paperprism_config::load_or_default().map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(crate::system_probe::probe(&cfg).await))
 }
 
@@ -203,9 +203,7 @@ pub async fn mflux_variants() -> Json<Vec<crate::dto::MfluxVariantSpec>> {
     Json(xs)
 }
 
-pub async fn keys_unset(
-    Path(provider): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn keys_unset(Path(provider): Path<String>) -> Result<Json<serde_json::Value>, ApiError> {
     let p: ProviderId = provider.parse().map_err(ApiError::NotFound)?;
     if paperprism_config::spec_for(p).is_none() {
         return Err(ApiError::BadRequest(format!(

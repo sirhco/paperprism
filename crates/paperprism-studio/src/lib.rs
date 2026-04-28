@@ -88,10 +88,7 @@ mod ssr_bindings {
                 get(api::iteration_image),
             )
             .route("/pkg/paperprism_studio.js", get(api::serve_hydrate_js))
-            .route(
-                "/pkg/paperprism_studio.wasm",
-                get(api::serve_hydrate_wasm),
-            )
+            .route("/pkg/paperprism_studio.wasm", get(api::serve_hydrate_wasm))
             .layer(TraceLayer::new_for_http())
             .layer(CorsLayer::permissive())
             .with_state(state)

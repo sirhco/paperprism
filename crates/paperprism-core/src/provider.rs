@@ -102,9 +102,18 @@ mod provider_id_tests {
 
     #[test]
     fn from_str_aliases() {
-        assert_eq!("google".parse::<ProviderId>().unwrap(), ProviderId::GeminiDirect);
-        assert_eq!("claude".parse::<ProviderId>().unwrap(), ProviderId::Anthropic);
-        assert_eq!("vertex".parse::<ProviderId>().unwrap(), ProviderId::GeminiVertex);
+        assert_eq!(
+            "google".parse::<ProviderId>().unwrap(),
+            ProviderId::GeminiDirect
+        );
+        assert_eq!(
+            "claude".parse::<ProviderId>().unwrap(),
+            ProviderId::Anthropic
+        );
+        assert_eq!(
+            "vertex".parse::<ProviderId>().unwrap(),
+            ProviderId::GeminiVertex
+        );
     }
 
     #[test]

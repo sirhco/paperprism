@@ -28,7 +28,11 @@ async fn read_text(resp: &Response) -> Result<String, String> {
 }
 
 fn check_status(resp: &Response) -> Result<(), u16> {
-    if resp.ok() { Ok(()) } else { Err(resp.status()) }
+    if resp.ok() {
+        Ok(())
+    } else {
+        Err(resp.status())
+    }
 }
 
 pub async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T, String> {
