@@ -361,6 +361,103 @@ footer .spacer { flex: 1; }
 }
 .key-row:last-child { border-bottom: none; }
 .key-row input { font-family: "Geist Mono", ui-monospace, monospace; }
+.callout {
+  display: block;
+  padding: 14px 18px 14px 16px;
+  margin: 0 0 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: linear-gradient(180deg, rgba(200,163,255,0.04), transparent 80%);
+  border-radius: var(--radius-sm);
+}
+.callout strong { color: var(--fg); letter-spacing: -0.01em; }
+.callout .step-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.callout .step-list li {
+  position: relative;
+  padding-left: 28px;
+  color: var(--fg-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.callout .step-list li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: rgba(200,163,255,0.14);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.field-help {
+  display: block;
+  margin: 4px 0 8px;
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--fg);
+}
+.example-btn { margin-left: 10px; }
+.glossary {
+  display: grid;
+  grid-template-columns: minmax(160px, max-content) 1fr;
+  gap: 8px 18px;
+  margin: 0;
+  font-size: 13px;
+}
+.glossary dt {
+  color: var(--accent);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 12px;
+  align-self: start;
+  padding-top: 1px;
+}
+.glossary dd {
+  margin: 0;
+  color: var(--fg-2);
+  line-height: 1.55;
+}
+.workflow-diagram {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+.workflow-diagram .node {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+}
+.workflow-diagram .arrow { color: var(--mute); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }

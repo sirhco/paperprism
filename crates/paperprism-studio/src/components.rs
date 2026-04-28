@@ -64,40 +64,76 @@ pub fn Footer() -> impl IntoView {
 pub fn Dashboard() -> impl IntoView {
     let (counter, set_counter) = signal(0i32);
     view! {
-        <h1>"Dashboard"</h1>
-        <p class="lede">"Generate, polish, and compare paper-ready diagrams and plots through a planner-critic-stylist agent loop."</p>
+        <h1>"PaperPrism Studio"</h1>
+        <p class="lede">"Turn methodology sections into NeurIPS-quality diagrams and plots, automatically. PaperPrism runs a planner → visualizer → critic → stylist agent loop and lets you watch every iteration."</p>
 
-        <h2>"Quick links"</h2>
+        <div class="callout">
+            <strong>"How it works"</strong>
+            <ol class="step-list">
+                <li>"You provide a methodology paragraph, a caption, or a description of the visual you want."</li>
+                <li>"The "<strong>"Planner"</strong>" agent (a VLM) drafts a structured diagram description; the "<strong>"Visualizer"</strong>" renders it as an image (mflux locally, Gemini in the cloud, or matplotlib for plots)."</li>
+                <li>"The "<strong>"Critic"</strong>" agent scores the result against a NeurIPS 2025 style rubric and proposes fixes; the "<strong>"Stylist"</strong>" applies them. Loop until the score plateaus or hits your max round count."</li>
+            </ol>
+        </div>
+
+        <h2>"Pick a workflow"</h2>
         <ul class="quicklinks">
             <li><a href="/diagram">
                 <span class="ql-title">"Generate diagram"<span class="ql-arrow">"→"</span></span>
-                <span class="ql-desc">"Run the planner-critic loop on a methodology section."</span>
+                <span class="ql-desc">"Paste a methodology section, get back a diagram. Best for: architecture figures, system overviews, training pipelines."</span>
             </a></li>
             <li><a href="/plot">
                 <span class="ql-title">"Generate plot"<span class="ql-arrow">"→"</span></span>
-                <span class="ql-desc">"Bypass the VLM with raw matplotlib, or compose visually."</span>
+                <span class="ql-desc">"Describe the chart in plain English, or paste matplotlib. Best for: ablations, scaling curves, results tables."</span>
             </a></li>
             <li><a href="/batch">
                 <span class="ql-title">"Batch run"<span class="ql-arrow">"→"</span></span>
-                <span class="ql-desc">"Drop a YAML manifest to fan out across items."</span>
+                <span class="ql-desc">"YAML manifest fans out across many items. Best for: regenerating every figure in a paper after a methodology rewrite."</span>
             </a></li>
             <li><a href="/polish">
                 <span class="ql-title">"Polish existing"<span class="ql-arrow">"→"</span></span>
-                <span class="ql-desc">"Stylist + Critic on a diagram you already have."</span>
+                <span class="ql-desc">"Already have a diagram? The Stylist + Critic critique it against the NeurIPS guide and suggest revisions."</span>
             </a></li>
             <li><a href="/runs">
                 <span class="ql-title">"Browse runs"<span class="ql-arrow">"→"</span></span>
-                <span class="ql-desc">"Inspect iterations, scores, and saved artifacts."</span>
+                <span class="ql-desc">"Every run is saved with all iterations, critic scores, and final artifacts. Compare side-by-side."</span>
             </a></li>
             <li><a href="/examples">
                 <span class="ql-title">"Reference pool"<span class="ql-arrow">"→"</span></span>
-                <span class="ql-desc">"Browse cached PaperBananaBench items for in-context examples."</span>
+                <span class="ql-desc">"Cached PaperBananaBench items used as in-context examples to ground the agents."</span>
             </a></li>
         </ul>
 
-        <h2>"Hydration"</h2>
+        <h2>"Glossary"</h2>
         <div class="card">
-            <h3>"Client check"</h3>
+            <p class="muted">"Terms you'll see across the forms:"</p>
+            <dl class="glossary">
+                <dt>"VLM"</dt>
+                <dd>"Vision-Language Model. Plans the diagram and critiques renders. e.g. Claude Sonnet 4, Gemini 2.5, Qwen2.5-VL via Ollama."</dd>
+                <dt>"Image-gen"</dt>
+                <dd>"The model that actually paints pixels. Gemini Direct (cloud), mflux (local Apple Silicon), or matplotlib (plots)."</dd>
+                <dt>"Caption"</dt>
+                <dd>"The figure caption that will appear in the paper. The Planner uses it as the primary intent signal."</dd>
+                <dt>"Reference IDs"</dt>
+                <dd>"Comma-separated PaperBananaBench item ids (e.g. "<code class="kbd">"ref_25"</code>") used as in-context examples for grounding."</dd>
+                <dt>"Critic rounds"</dt>
+                <dd>"Max iterations the critic loop runs. 0 = single shot. 2-3 = typical. More rounds = better quality, more cost/time."</dd>
+                <dt>"Exp mode"</dt>
+                <dd>"Which agents fire. "<code class="kbd">"vanilla"</code>" = single shot, no critique. "<code class="kbd">"dev_full"</code>" = planner+stylist+critic. "<code class="kbd">"auto_refine"</code>" = iterate until score plateaus."</dd>
+            </dl>
+        </div>
+
+        <h2>"First-time setup"</h2>
+        <div class="card">
+            <ol class="step-list">
+                <li>"Open "<a href="/settings">"Settings"</a>" and pick your VLM + image-gen providers. The page checks what's installed and surfaces install hints for anything missing."</li>
+                <li>"Paste API keys for cloud providers (Anthropic / OpenAI / Gemini). Keys are written to the OS keyring, never to disk."</li>
+                <li>"Run a smoke test from "<a href="/diagram">"/diagram"</a>" — every form has a "<strong>"Load example"</strong>" button that prefills realistic inputs."</li>
+            </ol>
+        </div>
+
+        <h2 style="margin-top:36px">"Hydration sanity check"</h2>
+        <div class="card">
             <p class="muted">
                 "Counter proves the wasm bundle hydrated and reactivity is live: "
                 <strong>{move || counter.get()}</strong>
@@ -109,42 +145,82 @@ pub fn Dashboard() -> impl IntoView {
     }
 }
 
+const DIAGRAM_EXAMPLE_METHOD: &str = "We propose Sparse Mixture-of-Experts Attention (SMoE-A), a drop-in replacement for the standard multi-head attention block. Each query token routes through a top-k gating network to one of E expert attention heads (E=64, k=2). Experts share key/value projections but specialize the query projection. A load-balancing auxiliary loss (coefficient 0.01) prevents expert collapse. We train on 300B tokens of CommonCrawl with a 4096-token context window using AdamW (lr=3e-4, beta2=0.95).";
+
+const DIAGRAM_EXAMPLE_CAPTION: &str = "SMoE-A architecture: queries route through a top-k gate to expert attention heads with shared K/V and specialized Q.";
+
 #[component]
 pub fn DiagramForm() -> impl IntoView {
+    let example_method = RwSignal::new(String::new());
+    let example_caption = RwSignal::new(String::new());
+    let load_example = move |_| {
+        example_method.set(DIAGRAM_EXAMPLE_METHOD.into());
+        example_caption.set(DIAGRAM_EXAMPLE_CAPTION.into());
+    };
     view! {
         <h1>"Generate diagram"</h1>
-        <p class="lede">"Drop in a methodology section. The planner drafts, the critic scores, and the visualizer renders — iterating until the diagram clears the bar."</p>
+        <p class="lede">"Drop in a methodology section. The Planner drafts, the Visualizer renders, the Critic scores, the Stylist polishes — iterating until the diagram clears the bar."</p>
+
+        <div class="callout">
+            <strong>"How a diagram run works"</strong>
+            <ol class="step-list">
+                <li>"You paste a methodology paragraph and a one-sentence caption describing the figure you want."</li>
+                <li>"Optionally add reference IDs from "<a href="/examples">"the example pool"</a>" — these get embedded in the prompt as in-context grounding so the diagram looks like papers in that family."</li>
+                <li>"PaperPrism plans the diagram, renders, scores against the NeurIPS rubric (clarity, layout, typography, color, hierarchy), and re-renders until it stops improving."</li>
+            </ol>
+        </div>
+
         <div class="card">
             <form id="f">
                 <div>
-                    <label for="method_text">"Method text"</label>
-                    <textarea id="method_text" name="method_text" placeholder="Paste methodology section…"></textarea>
+                    <label for="method_text">"Methodology section"</label>
+                    <span class="field-help">"The full methodology paragraph from the paper. The Planner extracts entities, flow, and structure from this. ~150-400 words is the sweet spot."</span>
+                    <textarea id="method_text" name="method_text"
+                        placeholder="We propose a transformer variant where each attention head learns…"
+                        on:input=move |ev| example_method.set(event_target_value(&ev))
+                        prop:value=move || example_method.get()
+                    ></textarea>
                 </div>
                 <div>
-                    <label for="caption">"Caption"</label>
-                    <input id="caption" name="caption" placeholder="Multi-head attention with relative bias"/>
+                    <label for="caption">"Figure caption"</label>
+                    <span class="field-help">"One-sentence caption that will appear in the paper. The Planner uses this as the primary intent signal."</span>
+                    <input id="caption" name="caption"
+                        placeholder="Architecture overview: top-k expert routing with shared K/V projections."
+                        on:input=move |ev| example_caption.set(event_target_value(&ev))
+                        prop:value=move || example_caption.get()
+                    />
                 </div>
                 <div class="row">
                     <div>
-                        <label for="exp_mode">"Exp mode"</label>
+                        <label for="exp_mode">"Agent stack"</label>
+                        <span class="field-help">"Which agents fire. Use "<strong>"dev_full"</strong>" for normal runs."</span>
                         <select id="exp_mode" name="exp_mode">
-                            <option>"dev_full"</option>
-                            <option>"dev_planner"</option>
-                            <option>"dev_planner_critic"</option>
-                            <option>"auto_refine"</option>
-                            <option>"vanilla"</option>
+                            <option value="dev_full">"Full stack — Planner + Visualizer + Critic + Stylist (recommended)"</option>
+                            <option value="dev_planner_critic">"Planner + Critic — no Stylist polish pass"</option>
+                            <option value="dev_planner">"Planner only — diagram description, no rendering"</option>
+                            <option value="auto_refine">"Auto-refine — iterate until score plateaus"</option>
+                            <option value="vanilla">"Vanilla — single-shot, no critique loop"</option>
                         </select>
                     </div>
                     <div>
                         <label for="max_critic_rounds">"Max critic rounds"</label>
+                        <span class="field-help">"0 = single shot. 2-3 = typical. Higher = better quality at higher cost."</span>
                         <input id="max_critic_rounds" name="max_critic_rounds" type="number" value="2" min="0" max="8"/>
                     </div>
                 </div>
                 <div>
-                    <label for="reference_ids">"Reference IDs (comma-separated)"</label>
-                    <input id="reference_ids" name="reference_ids" placeholder="ref_1, ref_25"/>
+                    <label for="reference_ids">"Reference IDs (optional)"</label>
+                    <span class="field-help">
+                        "Comma-separated PaperBananaBench item ids to use as in-context examples. "
+                        <a href="/examples">"Browse the pool"</a>" to find relevant references. Example: "
+                        <code class="kbd">"ref_25, ref_88"</code>"."
+                    </span>
+                    <input id="reference_ids" name="reference_ids" placeholder="ref_25, ref_88"/>
                 </div>
-                <button type="submit">"Run"</button>
+                <div>
+                    <button type="submit">"Run"</button>
+                    <button type="button" class="ghost example-btn" on:click=load_example>"Load example"</button>
+                </div>
             </form>
         </div>
         <div class="card" id="status" style="display:none">
@@ -155,51 +231,142 @@ pub fn DiagramForm() -> impl IntoView {
     }
 }
 
+const PLOT_EXAMPLE_INTENT: &str = "Grouped bar chart comparing top-1 accuracy of three model sizes (small / medium / large) across four datasets (ImageNet, COCO, ADE20K, Cityscapes). Y axis 0-100, error bars from 3 seeds, color-coded by model size with a legend in the upper right.";
+
+const PLOT_EXAMPLE_CODE: &str = "import matplotlib.pyplot as plt\nimport numpy as np\n\ndatasets = ['ImageNet', 'COCO', 'ADE20K', 'Cityscapes']\nsmall = [72.4, 41.2, 47.8, 78.1]\nmedium = [78.9, 47.5, 53.2, 81.4]\nlarge = [82.7, 52.1, 57.6, 83.9]\nx = np.arange(len(datasets))\nw = 0.27\nfig, ax = plt.subplots(figsize=(7, 4))\nax.bar(x - w, small, w, label='Small (110M)')\nax.bar(x,     medium, w, label='Medium (340M)')\nax.bar(x + w, large, w, label='Large (1.3B)')\nax.set_xticks(x); ax.set_xticklabels(datasets)\nax.set_ylabel('Top-1 accuracy (%)'); ax.set_ylim(0, 100)\nax.legend(loc='upper right'); ax.spines[['top','right']].set_visible(False)\nplt.tight_layout()";
+
 #[component]
 pub fn PlotForm() -> impl IntoView {
+    let intent = RwSignal::new(String::new());
+    let code = RwSignal::new(String::new());
+    let load_example = move |_| {
+        intent.set(PLOT_EXAMPLE_INTENT.into());
+        code.set(PLOT_EXAMPLE_CODE.into());
+    };
     view! {
         <h1>"Generate plot"</h1>
-        <p class="lede">"Describe the visual intent, or drop in raw matplotlib to bypass the VLM and exercise just the stylist + critic."</p>
+        <p class="lede">"Describe the chart in plain English (planner draws it), or paste matplotlib code directly (Stylist + Critic polish it). Either way, you get a NeurIPS-ready figure."</p>
+
+        <div class="callout">
+            <strong>"Two paths"</strong>
+            <ol class="step-list">
+                <li><strong>"Visual intent only"</strong>": describe the plot in words. Best when you have raw numbers and want the agent to pick the right chart type, axes, colors, layout."</li>
+                <li><strong>"Paste matplotlib code"</strong>": you already have working code, just want a Stylist + Critic polish pass against the NeurIPS guide. Faster, deterministic, no VLM calls."</li>
+                <li>"You can combine: paste code "<em>"and"</em>" describe intent — the Stylist will use the description to guide its restyling."</li>
+            </ol>
+        </div>
+
         <div class="card">
             <form id="f">
                 <div>
                     <label for="visual_intent">"Visual intent"</label>
-                    <textarea id="visual_intent" name="visual_intent" placeholder="Grouped bar chart of accuracy across 3 datasets…"></textarea>
+                    <span class="field-help">"Describe the chart you want. Mention chart type, axes, units, color logic, legend position, and any annotations. Required unless you paste plot code."</span>
+                    <textarea id="visual_intent" name="visual_intent"
+                        placeholder="Line chart of validation loss vs training step, log-x axis, three runs (seed 0/1/2) with shaded standard error band, x range 0-100k steps."
+                        on:input=move |ev| intent.set(event_target_value(&ev))
+                        prop:value=move || intent.get()
+                    ></textarea>
                 </div>
                 <div class="row">
                     <div>
-                        <label for="exp_mode">"Exp mode"</label>
+                        <label for="exp_mode">"Agent stack"</label>
+                        <span class="field-help">"For pasted code use "<strong>"dev_planner_stylist"</strong>" (skip planning)."</span>
                         <select id="exp_mode" name="exp_mode">
-                            <option>"dev_planner_stylist"</option>
-                            <option>"dev_full"</option>
-                            <option>"auto_refine"</option>
+                            <option value="dev_planner_stylist">"Planner + Stylist — recommended for plots"</option>
+                            <option value="dev_full">"Full stack — Planner + Stylist + Critic"</option>
+                            <option value="auto_refine">"Auto-refine — iterate until score plateaus"</option>
                         </select>
                     </div>
                     <div>
                         <label for="max_critic_rounds">"Max critic rounds"</label>
+                        <span class="field-help">"Plots usually converge in 1-2 rounds."</span>
                         <input id="max_critic_rounds" name="max_critic_rounds" type="number" value="1" min="0" max="8"/>
                     </div>
                 </div>
                 <div>
-                    <label for="plot_code">"Plot code (matplotlib Python — bypasses VLM)"</label>
-                    <textarea id="plot_code" name="plot_code" placeholder="import matplotlib.pyplot as plt&#10;# ..."></textarea>
+                    <label for="plot_code">"Plot code (optional)"</label>
+                    <span class="field-help">"Paste matplotlib Python here to bypass the VLM and run only the Stylist + Critic pass. The current Python interpreter on PATH executes the code; "<code class="kbd">"plt.show()"</code>" is intercepted, output is captured."</span>
+                    <textarea id="plot_code" name="plot_code"
+                        placeholder="import matplotlib.pyplot as plt&#10;fig, ax = plt.subplots()&#10;ax.plot([1,2,3], [4,5,6])"
+                        on:input=move |ev| code.set(event_target_value(&ev))
+                        prop:value=move || code.get()
+                        style="min-height:200px"
+                    ></textarea>
                 </div>
-                <button type="submit">"Run"</button>
+                <div>
+                    <button type="submit">"Run"</button>
+                    <button type="button" class="ghost example-btn" on:click=load_example>"Load example"</button>
+                </div>
             </form>
         </div>
     }
 }
 
+const BATCH_EXAMPLE_MANIFEST: &str = r#"# Manifest example: regenerate three figures from one paper.
+# `defaults` apply to every item unless overridden.
+
+defaults:
+  task: diagram                # diagram | plot
+  exp_mode: dev_full           # full agent stack
+  max_critic_rounds: 2
+  vlm:
+    provider: anthropic        # anthropic | openai | gemini_direct | ollama | shimmy | openrouter
+    model: claude-sonnet-4-6
+  image_gen:
+    provider: gemini_direct    # gemini_direct | mflux | gemini_vertex | fake
+    model: imagen-4
+
+items:
+  - id: figure_1_architecture
+    caption: "SMoE-A architecture: top-k expert routing with shared K/V."
+    method_text_path: ./paper/sec_method.md   # or method_text: "..." inline
+
+  - id: figure_2_training_curve
+    task: plot
+    caption: "Training loss across three model sizes."
+    visual_intent: "Three-line plot, log-x training step vs. validation loss, color-coded by model size."
+
+  - id: figure_3_ablation
+    task: plot
+    caption: "Effect of expert count E on top-1 accuracy."
+    csv_path: ./data/ablation.csv
+    visual_intent: "Bar chart with error bars, x = E (8/16/32/64), y = top-1 accuracy."
+"#;
+
 #[component]
 pub fn BatchForm() -> impl IntoView {
+    let manifest = RwSignal::new(String::new());
+    let load_example = move |_| {
+        manifest.set(BATCH_EXAMPLE_MANIFEST.into());
+    };
     view! {
         <h1>"Batch run"</h1>
-        <p class="lede">"Fan out across items defined in a manifest. YAML or JSON — drop a file or paste below."</p>
+        <p class="lede">"Fan out across many figures from a single YAML manifest. Common case: regenerate every diagram + plot in a paper after the methodology rewrites."</p>
+
+        <div class="callout">
+            <strong>"Manifest schema"</strong>
+            <ol class="step-list">
+                <li><code class="kbd">"defaults"</code>": providers, models, exp_mode, critic rounds — applied to every item that doesn't override them."</li>
+                <li><code class="kbd">"items[]"</code>": one entry per figure. Each needs an "<code class="kbd">"id"</code>" (used as the run sub-folder) and a "<code class="kbd">"caption"</code>". Add "<code class="kbd">"method_text"</code>" or "<code class="kbd">"method_text_path"</code>" for diagrams; "<code class="kbd">"visual_intent"</code>" or "<code class="kbd">"plot_code"</code>" for plots; "<code class="kbd">"csv_path"</code>" for plots backed by data."</li>
+                <li>"Items run in parallel (concurrency 4 by default). Each writes to "<code class="kbd">"~/.paperprism/runs/&lt;run-id&gt;/items/&lt;item-id&gt;/"</code>"."</li>
+            </ol>
+        </div>
+
         <div class="card">
             <div id="dz" class="dropzone">"Drop a manifest YAML or JSON file here, or paste below."</div>
             <form id="bf" style="margin-top:14px">
-                <textarea id="manifest" name="manifest" placeholder="defaults:&#10;  task: diagram&#10;  exp_mode: dev_planner_critic&#10;items:&#10;  - id: item_1&#10;    method_text: …"></textarea>
-                <button type="submit">"Run batch"</button>
+                <label for="manifest">"Manifest"</label>
+                <span class="field-help">"YAML or JSON. Click "<strong>"Load example"</strong>" for a fully-filled manifest you can edit."</span>
+                <textarea id="manifest" name="manifest"
+                    placeholder="defaults:&#10;  task: diagram&#10;  exp_mode: dev_full&#10;items:&#10;  - id: figure_1&#10;    caption: …&#10;    method_text: …"
+                    style="min-height:240px"
+                    on:input=move |ev| manifest.set(event_target_value(&ev))
+                    prop:value=move || manifest.get()
+                ></textarea>
+                <div>
+                    <button type="submit">"Run batch"</button>
+                    <button type="button" class="ghost example-btn" on:click=load_example>"Load example"</button>
+                </div>
             </form>
         </div>
     }
@@ -209,20 +376,33 @@ pub fn BatchForm() -> impl IntoView {
 pub fn PolishForm() -> impl IntoView {
     view! {
         <h1>"Polish existing diagram"</h1>
-        <p class="lede">"Stylist and critic critique an image you already have, scored against the NeurIPS 2025 style guide."</p>
+        <p class="lede">"Already have a figure? The Stylist + Critic critique it against the NeurIPS 2025 style guide and emit a revised description plus suggested fixes — without re-rendering from scratch."</p>
+
+        <div class="callout">
+            <strong>"When to use Polish vs. Diagram"</strong>
+            <ol class="step-list">
+                <li><strong>"Polish"</strong>": you have a hand-drawn or previously-generated diagram and want feedback. Output: a critique report + revised description (no new image)."</li>
+                <li><strong>"Diagram"</strong>": you want a brand-new image from scratch. Output: an image plus the iteration log."</li>
+                <li>"Polish is cheaper (no image-gen calls) and useful for "<em>"tightening"</em>" an existing figure before submission."</li>
+            </ol>
+        </div>
+
         <div class="card">
             <form id="pf">
                 <div>
-                    <label for="image_path">"Existing image path (local)"</label>
-                    <input id="image_path" name="image_path" placeholder="/path/to/diagram.png"/>
+                    <label for="image_path">"Image path"</label>
+                    <span class="field-help">"Absolute path to a local PNG or JPG on the machine running paperprism. PaperPrism reads the bytes directly — file stays on disk."</span>
+                    <input id="image_path" name="image_path" placeholder="/Users/you/figures/architecture.png"/>
                 </div>
                 <div>
-                    <label for="method_text">"Original methodology / context"</label>
-                    <textarea id="method_text" name="method_text" placeholder="What does this diagram illustrate?"></textarea>
+                    <label for="method_text">"Methodology / context"</label>
+                    <span class="field-help">"What the figure illustrates. Helps the Critic judge whether the diagram actually communicates the claim."</span>
+                    <textarea id="method_text" name="method_text" placeholder="The figure shows the routing path of a top-k expert gate where queries…"></textarea>
                 </div>
                 <div>
                     <label for="caption">"Caption"</label>
-                    <input id="caption" name="caption"/>
+                    <span class="field-help">"The caption as it will appear in the paper."</span>
+                    <input id="caption" name="caption" placeholder="Architecture overview: top-k expert routing with shared K/V projections."/>
                 </div>
                 <button type="submit">"Polish"</button>
             </form>
@@ -234,22 +414,40 @@ pub fn PolishForm() -> impl IntoView {
 pub fn ExamplesPage() -> impl IntoView {
     view! {
         <h1>"Reference examples"</h1>
-        <p class="lede">"Browse cached PaperBananaBench items. Pick references for in-context grounding."</p>
+        <p class="lede">"PaperBananaBench is a cached collection of methodology+caption+figure triples from real papers. Pick a few that look like the figure you're trying to make — paperprism passes them as in-context examples to the Planner."</p>
+
+        <div class="callout">
+            <strong>"How references shape the output"</strong>
+            <ol class="step-list">
+                <li>"Filter the pool by keyword (e.g. "<code class="kbd">"attention"</code>", "<code class="kbd">"ablation"</code>") to find figures with a similar visual style."</li>
+                <li>"Click items to add their IDs to the picked list. 2-4 references is the sweet spot — more than that overflows the prompt budget."</li>
+                <li>"Copy the picked IDs and paste them into the "<a href="/diagram">"Diagram"</a>" or "<a href="/plot">"Plot"</a>" form's "<strong>"Reference IDs"</strong>" field."</li>
+            </ol>
+        </div>
+
         <div class="card">
             <div class="row" style="margin-bottom:14px">
                 <button class="ghost" type="button">"Diagram pool"</button>
                 <button class="ghost" type="button">"Plot pool"</button>
             </div>
             <div>
-                <label for="filter">"Filter"</label>
-                <input id="filter" placeholder="Filter by keyword…"/>
+                <label for="filter">"Filter by keyword"</label>
+                <span class="field-help">"Substring match against the cached methodology + caption text."</span>
+                <input id="filter" placeholder="attention, mixture-of-experts, ablation…"/>
             </div>
             <div id="picked" class="muted" style="margin-top:10px">"Picked: 0"</div>
             <div style="margin-top:10px">
-                <label for="picked-ids">"Picked IDs"</label>
-                <textarea id="picked-ids" readonly></textarea>
+                <label for="picked-ids">"Picked IDs (copy into the Diagram or Plot form)"</label>
+                <textarea id="picked-ids" readonly placeholder="ref_25, ref_88"></textarea>
             </div>
             <div id="examples" class="iters"></div>
+        </div>
+
+        <div class="card">
+            <h3>"No items yet?"</h3>
+            <p class="muted">"Cache the bench locally with the CLI:"</p>
+            <pre class="tag" style="display:block;padding:10px 12px;white-space:pre-wrap">"paperprism bench fetch"</pre>
+            <p class="muted" style="margin-top:8px">"Default destination: "<code class="kbd">"~/.paperprism/bench/"</code>". Re-run after a fresh install."</p>
         </div>
     }
 }
@@ -385,15 +583,26 @@ pub fn Settings() -> impl IntoView {
         <h1>"Settings"</h1>
         <p class="lede">"Configure providers, models, and API keys. Config is written to ~/.paperprism/config.toml. Keys are stored in the OS keyring — never in the config file."</p>
 
+        <div class="callout">
+            <strong>"PaperPrism uses two models per run"</strong>
+            <ol class="step-list">
+                <li><strong>"VLM"</strong>" (vision-language model): plans the diagram and critiques renders. Needs vision + text. Examples: Claude Sonnet 4.6, Gemini 2.5 Pro, GPT-4o, Qwen2.5-VL via Ollama."</li>
+                <li><strong>"Image-gen"</strong>": paints the actual pixels. Examples: Gemini Direct (cloud, fast), mflux (local, Apple Silicon), or "<code class="kbd">"fake"</code>" (dev/test only)."</li>
+                <li>"Pick whichever combo matches your budget + privacy needs. Local-only path: Ollama + mflux. Cloud-only: Anthropic + Gemini Direct. Mix freely."</li>
+            </ol>
+        </div>
+
         {move || status.get().map(|(ok, msg)| view! {
             <div class=move || if ok { "status-ok" } else { "status-err" }>{msg}</div>
         })}
 
         <h2>"Models"</h2>
         <div class="card">
+            <p class="muted" style="margin-bottom:14px">"Disabled options are providers that aren't installed or reachable. The "<a href="#" onclick="location.reload(); return false;">"reload after start"</a>" of Ollama / Shimmy to refresh availability."</p>
             <div class="row">
                 <div>
                     <label for="vlm_provider">"VLM provider"</label>
+                    <span class="field-help">"Plans + critiques. Greyed-out providers aren't installed or aren't reachable on this machine."</span>
                     <select id="vlm_provider"
                         on:change=move |ev| set_vlm_provider.set(event_target_value(&ev))
                         prop:value=move || vlm_provider.get()
@@ -403,6 +612,7 @@ pub fn Settings() -> impl IntoView {
                 </div>
                 <div>
                     <label for="vlm_model">"VLM model"</label>
+                    <span class="field-help">"For Ollama/Shimmy, autocomplete suggests models you have installed. For cloud providers, type the model id (e.g. "<code class="kbd">"claude-sonnet-4-6"</code>", "<code class="kbd">"gemini-2.5-pro"</code>")."</span>
                     <input id="vlm_model" type="text" list="vlm_model_list"
                         on:input=move |ev| set_vlm_model.set(event_target_value(&ev))
                         prop:value=vlm_model
@@ -415,6 +625,7 @@ pub fn Settings() -> impl IntoView {
             <div class="row">
                 <div>
                     <label for="img_provider">"Image-gen provider"</label>
+                    <span class="field-help">"Renders the diagram. MFlux is image-only, so its 'model' field is the variant — picked below."</span>
                     <select id="img_provider"
                         on:change=move |ev| set_img_provider.set(event_target_value(&ev))
                         prop:value=move || img_provider.get()
@@ -424,6 +635,7 @@ pub fn Settings() -> impl IntoView {
                 </div>
                 <div class:hidden=move || img_provider.get() == "mflux">
                     <label for="img_model">"Image model"</label>
+                    <span class="field-help">"e.g. "<code class="kbd">"imagen-4"</code>" (Gemini Direct). Hidden when MFlux is picked — the variant slug below acts as the model."</span>
                     <input id="img_model" type="text" list="img_model_list"
                         on:input=move |ev| set_img_model.set(event_target_value(&ev))
                         prop:value=img_model
@@ -1124,8 +1336,20 @@ fn remove_key(
 pub fn RunsIndex() -> impl IntoView {
     view! {
         <h1>"Runs"</h1>
-        <p class="lede">"Saved runs from the CLI, MCP, and Studio. Click a run to inspect iterations, scores, and artifacts."</p>
+        <p class="lede">"Every diagram, plot, batch, and polish run is saved with full provenance — every iteration, every critic score, the manifest, the final artifact. Useful for ablating prompts, comparing providers, or just remembering what you tried last week."</p>
+
+        <div class="callout">
+            <strong>"What's stored per run"</strong>
+            <ol class="step-list">
+                <li><code class="kbd">"~/.paperprism/runs/&lt;run-id&gt;/run.json"</code>": run metadata (provider/model used, exp_mode, started_at)."</li>
+                <li><code class="kbd">"items/&lt;item-id&gt;/iterations/0.png, 1.png, …"</code>": every render in the critic loop, in order. The last one is the chosen output."</li>
+                <li><code class="kbd">"items/&lt;item-id&gt;/ctx.json"</code>": the full RunContext — plan, critique notes, scores per iteration, source inputs."</li>
+                <li><code class="kbd">"events.ndjson"</code>": stream of pipeline events (1 line per agent call). Useful for debugging stalled runs."</li>
+            </ol>
+        </div>
+
         <div class="card">
+            <h3>"Loading runs…"</h3>
             <div class="skel"></div>
             <div class="skel"></div>
             <div class="skel"></div>
