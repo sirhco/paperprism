@@ -1,0 +1,14 @@
+version: 1
+defaults:
+  task: plot
+  exp_mode: dev_planner_stylist
+  vlm:
+    provider: fake
+    model: fake-vlm
+  image_gen:
+    provider: fake
+    model: fake-imggen
+  max_critic_rounds: 0
+items:
+  - id: bench_results
+    visual_intent: "grouped bar chart of method accuracy across 3 datasets"

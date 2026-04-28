@@ -1,0 +1,21 @@
+version: 1
+defaults:
+  task: diagram
+  exp_mode: dev_full
+  vlm:
+    provider: fake
+    model: fake-vlm
+  image_gen:
+    provider: fake
+    model: fake-imggen
+  max_critic_rounds: 1
+items:
+  - id: fig1_attention
+    method_text: |
+      We propose multi-head self-attention with relative position bias.
+      Heads h=8, d_model=512.
+    caption: "Multi-head attention with relative position bias"
+  - id: fig2_pipeline
+    method_text: |
+      The system has three stages: tokenization, encoding, decoding.
+    caption: "Overall system pipeline"

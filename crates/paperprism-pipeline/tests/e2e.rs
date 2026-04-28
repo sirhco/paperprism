@@ -15,14 +15,23 @@ impl EventSink for CountingSink {
     }
 }
 
+fn tmpdir() -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("pp-pipe-{}", ulid::Ulid::new()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
 #[tokio::test]
 async fn dev_full_pipeline_produces_iteration() {
-    let vlm = Arc::new(FakeVlmProvider::default());
-    let img = Arc::new(FakeImageGenProvider);
-    let pipeline = TwoPhasePipelineBuilder::new(vlm, img)
-        .exp_mode(ExpMode::DevFull)
-        .max_critic_rounds(1)
-        .build();
+    let tmp = tmpdir();
+    let pipeline = TwoPhasePipelineBuilder::new(
+        Arc::new(FakeVlmProvider::default()),
+        Arc::new(FakeImageGenProvider),
+    )
+    .exp_mode(ExpMode::DevFull)
+    .max_critic_rounds(1)
+    .run_dir(&tmp)
+    .build();
 
     let ctx = RunContext::new(
         TaskKind::Diagram,
@@ -45,12 +54,16 @@ async fn dev_full_pipeline_produces_iteration() {
         result.iterations.iter().any(|i| i.succeeded),
         "should have a successful iteration"
     );
-    assert!(result.plan.is_some(), "planner should populate plan");
-    assert!(result.style.is_some(), "stylist should populate style");
-    assert!(
-        result.optimized_input.is_some(),
-        "optimizer should populate input"
-    );
+    assert!(result.plan.is_some());
+    assert!(result.style.is_some());
+    assert!(result.optimized_input.is_some());
+
+    // Image bytes were persisted.
+    let img = result
+        .last_successful()
+        .and_then(|i| i.image_path.as_ref())
+        .expect("image_path");
+    assert!(img.exists(), "image file should exist");
 
     let events = sink.0.lock().await;
     let starts = events
@@ -62,12 +75,15 @@ async fn dev_full_pipeline_produces_iteration() {
 
 #[tokio::test]
 async fn vanilla_mode_skips_planning() {
-    let vlm = Arc::new(FakeVlmProvider::default());
-    let img = Arc::new(FakeImageGenProvider);
-    let pipeline = TwoPhasePipelineBuilder::new(vlm, img)
-        .exp_mode(ExpMode::Vanilla)
-        .max_critic_rounds(0)
-        .build();
+    let tmp = tmpdir();
+    let pipeline = TwoPhasePipelineBuilder::new(
+        Arc::new(FakeVlmProvider::default()),
+        Arc::new(FakeImageGenProvider),
+    )
+    .exp_mode(ExpMode::Vanilla)
+    .max_critic_rounds(0)
+    .run_dir(&tmp)
+    .build();
 
     let ctx = RunContext::new(
         TaskKind::Diagram,
@@ -87,13 +103,16 @@ async fn vanilla_mode_skips_planning() {
 
 #[tokio::test]
 async fn batch_runner_processes_all_items() {
-    let vlm = Arc::new(FakeVlmProvider::default());
-    let img = Arc::new(FakeImageGenProvider);
+    let tmp = tmpdir();
     let pipeline = Arc::new(
-        TwoPhasePipelineBuilder::new(vlm, img)
-            .exp_mode(ExpMode::DevPlanner)
-            .max_critic_rounds(0)
-            .build(),
+        TwoPhasePipelineBuilder::new(
+            Arc::new(FakeVlmProvider::default()),
+            Arc::new(FakeImageGenProvider),
+        )
+        .exp_mode(ExpMode::DevPlanner)
+        .max_critic_rounds(0)
+        .run_dir(&tmp)
+        .build(),
     );
     let runner = paperprism_pipeline::BatchRunner::new(pipeline, 4);
 
