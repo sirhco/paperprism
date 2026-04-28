@@ -1,7 +1,7 @@
 //! Ollama VLM provider. Hits `POST {base_url}/api/chat` (non-streaming).
 
 use async_trait::async_trait;
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use paperprism_core::{
     ContentPart, ProviderError, ProviderId, VlmProvider, VlmRequest, VlmResponse,
 };

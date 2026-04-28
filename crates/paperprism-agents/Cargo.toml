@@ -8,6 +8,7 @@ license.workspace = true
 paperprism-core      = { workspace = true }
 paperprism-providers = { workspace = true }
 paperprism-plot      = { workspace = true }
+paperprism-pdf       = { workspace = true }
 async-trait          = { workspace = true }
 chrono               = { workspace = true }
 serde                = { workspace = true }

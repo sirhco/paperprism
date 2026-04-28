@@ -77,3 +77,29 @@ pub trait ImageGenProvider: Send + Sync {
     fn id(&self) -> ProviderId;
     async fn generate(&self, req: ImageGenRequest) -> Result<ImageGenResponse, ProviderError>;
 }
+
+// Blanket impls so `Arc<dyn Trait>` itself impls the trait — needed when
+// stacking decorators like `RetryProvider<Arc<dyn VlmProvider>>`.
+
+#[async_trait]
+impl VlmProvider for std::sync::Arc<dyn VlmProvider> {
+    fn id(&self) -> ProviderId {
+        (**self).id()
+    }
+    fn supports_vision(&self) -> bool {
+        (**self).supports_vision()
+    }
+    async fn complete(&self, req: VlmRequest) -> Result<VlmResponse, ProviderError> {
+        (**self).complete(req).await
+    }
+}
+
+#[async_trait]
+impl ImageGenProvider for std::sync::Arc<dyn ImageGenProvider> {
+    fn id(&self) -> ProviderId {
+        (**self).id()
+    }
+    async fn generate(&self, req: ImageGenRequest) -> Result<ImageGenResponse, ProviderError> {
+        (**self).generate(req).await
+    }
+}

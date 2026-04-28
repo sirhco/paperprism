@@ -5,8 +5,15 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["ollama"]
-ollama  = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:base64"]
+default = ["ollama", "gemini_direct", "openai_compat", "anthropic", "mflux"]
+ollama         = ["http"]
+shimmy         = ["openai_compat"]
+openai_compat  = ["http"]
+anthropic      = ["http"]
+gemini_direct  = ["http"]
+gemini_vertex  = ["http", "dep:gcp_auth"]
+mflux          = ["dep:base64", "tokio/process", "tokio/io-util"]
+http           = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:base64"]
 
 [dependencies]
 paperprism-core = { workspace = true }
@@ -18,3 +25,8 @@ reqwest         = { workspace = true, optional = true }
 serde           = { workspace = true, optional = true }
 serde_json      = { workspace = true, optional = true }
 base64          = { version = "0.22", optional = true }
+gcp_auth        = { version = "0.12", optional = true }
+
+[dev-dependencies]
+tokio   = { workspace = true, features = ["macros", "rt-multi-thread"] }
+mockito = "1.5"

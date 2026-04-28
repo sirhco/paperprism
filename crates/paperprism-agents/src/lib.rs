@@ -58,23 +58,52 @@ impl Agent for InputOptimizer {
             .unwrap_or_default();
         let method = ctx.source.method_text.clone().unwrap_or_default();
 
+        // Pull relevant excerpts from any attached PDFs, scored against intent.
+        let mut pdf_text = String::new();
+        for path in &ctx.source.pdf_paths {
+            match paperprism_pdf::extract(path) {
+                Ok(doc) => {
+                    let excerpts = paperprism_pdf::relevant_excerpts(&doc.text, &original, 3);
+                    for e in excerpts {
+                        if !pdf_text.is_empty() {
+                            pdf_text.push_str("\n---\n");
+                        }
+                        pdf_text.push_str(&e);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("pdf extract {:?}: {}", path, e);
+                }
+            }
+        }
+        let pdf_section = if pdf_text.is_empty() {
+            "(none attached)".to_string()
+        } else {
+            pdf_text.clone()
+        };
+
         let user = format!(
-            "## Original Caption / Intent\n{original}\n\n## Method Text\n{method}\n\n## PDF Text\n(none yet attached)\n"
+            "## Original Caption / Intent\n{original}\n\n## Method Text\n{method}\n\n## PDF Excerpts\n{pdf_section}\n"
         );
         let req = build_vlm_req(&self.model, prompts::INPUT_OPTIMIZER, user);
         let resp = self.vlm.complete(req).await?;
 
         let parsed: Result<OptimizerOutput, _> = serde_json::from_str(extract_json(&resp.text));
+        let pre_excerpts: Vec<String> = if pdf_text.is_empty() {
+            Vec::new()
+        } else {
+            pdf_text.split("\n---\n").map(|s| s.to_string()).collect()
+        };
         let opt = match parsed {
             Ok(o) => OptimizedInput {
                 clarified_intent: o.clarified_intent,
                 derived_caption: o.derived_caption,
-                pdf_excerpts: o.pdf_excerpts.unwrap_or_default(),
+                pdf_excerpts: o.pdf_excerpts.unwrap_or(pre_excerpts),
             },
             Err(_) => OptimizedInput {
                 clarified_intent: original.clone(),
                 derived_caption: ctx.source.caption.clone(),
-                pdf_excerpts: Vec::new(),
+                pdf_excerpts: pre_excerpts,
             },
         };
         ctx.optimized_input = Some(opt);

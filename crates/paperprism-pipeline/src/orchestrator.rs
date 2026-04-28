@@ -9,7 +9,7 @@ use paperprism_core::{
     Agent, AgentKind, EventSink, ExpMode, PipelineError, PipelineEvent, RunContext,
 };
 
-use crate::critic_loop::{run_critic_loop, CriticAgents};
+use crate::critic_loop::{CriticAgents, run_critic_loop};
 
 #[async_trait]
 pub trait Pipeline: Send + Sync {

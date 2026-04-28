@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use paperprism_core::{ExpMode, Manifest, RunContext, SourceInputs};
-use paperprism_persist::{write_item_ctx, NdjsonEventSink, RunPaths};
+use paperprism_persist::{NdjsonEventSink, RunPaths, write_item_ctx};
 use paperprism_pipeline::{BatchRunner, TwoPhasePipelineBuilder};
 use paperprism_providers::{FakeImageGenProvider, FakeVlmProvider};
 

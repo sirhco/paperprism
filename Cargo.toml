@@ -31,6 +31,7 @@ paperprism-agents    = { path = "crates/paperprism-agents" }
 paperprism-pipeline  = { path = "crates/paperprism-pipeline" }
 paperprism-plot      = { path = "crates/paperprism-plot" }
 paperprism-pdf       = { path = "crates/paperprism-pdf" }
+paperprism-cli       = { path = "crates/paperprism-cli" }
 paperprism-persist   = { path = "crates/paperprism-persist" }
 
 # Async + utility

@@ -1,5 +1,6 @@
 mod config;
 mod factory;
+mod secrets;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,8 +11,8 @@ use paperprism_core::{
     EventSink, ExpMode, Manifest, ManifestItem, RunContext, SourceInputs, TaskKind,
 };
 use paperprism_persist::{
-    default_root, write_item_ctx, write_json_atomic, write_run_meta, NdjsonEventSink, RunMetaFile,
-    RunPaths,
+    NdjsonEventSink, RunMetaFile, RunPaths, default_root, write_item_ctx, write_json_atomic,
+    write_run_meta,
 };
 use paperprism_pipeline::{BatchRunner, Pipeline, TwoPhasePipelineBuilder};
 
@@ -212,7 +213,7 @@ async fn main() -> anyhow::Result<()> {
             let pipeline = Arc::new(
                 TwoPhasePipelineBuilder::new(
                     factory::build_vlm_from(m.defaults.vlm.provider, &cfg)?,
-                    factory::build_image_gen_from(m.defaults.image_gen.provider)?,
+                    factory::build_image_gen_from(m.defaults.image_gen.provider, &cfg)?,
                 )
                 .exp_mode(m.defaults.exp_mode)
                 .max_critic_rounds(m.defaults.max_critic_rounds)
@@ -252,9 +253,27 @@ async fn main() -> anyhow::Result<()> {
             );
         }
         Cmd::Keys { action } => match action {
-            KeysAction::Set { provider } => println!("keys set {provider}: M2"),
-            KeysAction::Unset { provider } => println!("keys unset {provider}: M2"),
-            KeysAction::List => println!("keys list: M2"),
+            KeysAction::Set { provider } => {
+                let pid = secrets::parse_provider(&provider)?;
+                let prompt = format!("API key for {}: ", pid.name());
+                let secret = rpassword::prompt_password(&prompt)?;
+                if secret.is_empty() {
+                    anyhow::bail!("empty key — aborted");
+                }
+                secrets::set(pid, &secret)?;
+                println!("stored {} in keyring", pid.name());
+            }
+            KeysAction::Unset { provider } => {
+                let pid = secrets::parse_provider(&provider)?;
+                secrets::unset(pid)?;
+                println!("removed {}", pid.name());
+            }
+            KeysAction::List => {
+                for (p, present) in secrets::list() {
+                    let mark = if present { "set" } else { "—" };
+                    println!("{:20} {}", p.name(), mark);
+                }
+            }
         },
         Cmd::Studio { port } => println!("studio on :{port}: M3"),
     }

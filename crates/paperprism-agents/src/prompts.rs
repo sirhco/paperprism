@@ -179,8 +179,7 @@ Strict JSON:
 ```
 "#;
 
-pub const DIAGRAM_VISUALIZER: &str =
-    "You are an expert scientific diagram illustrator. Generate high-quality scientific diagrams based on user requests.";
+pub const DIAGRAM_VISUALIZER: &str = "You are an expert scientific diagram illustrator. Generate high-quality scientific diagrams based on user requests.";
 
 pub const PLOT_VISUALIZER: &str = r#"
 ## ROLE

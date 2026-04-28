@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-serde     = { workspace = true }
-thiserror = { workspace = true }
-bytes     = { workspace = true }
+serde       = { workspace = true }
+thiserror   = { workspace = true }
+bytes       = { workspace = true }
+pdf-extract = "0.9"
