@@ -1,9 +1,50 @@
+use std::sync::Mutex;
+
 use paperprism_mcp::PaperPrismServer;
 use rmcp::ServiceExt;
 use rmcp::model::CallToolRequestParams;
 
+// HOME is process-global, so tests touching it must serialize.
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+/// Point the MCP server at a per-test HOME and write a fake-provider config
+/// so it doesn't try to reach Ollama in CI.
+fn fake_home() {
+    let dir = std::env::temp_dir().join(format!("pp-mcp-home-{}", ulid::Ulid::new()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // SAFETY: tests are single-threaded for env_var setup; mcp server is in-process.
+    unsafe {
+        std::env::set_var("HOME", &dir);
+    }
+    let cfg_path = dir.join(".paperprism").join("config.toml");
+    std::fs::create_dir_all(cfg_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &cfg_path,
+        r#"
+[defaults]
+task = "diagram"
+exp_mode = "dev_planner"
+max_critic_rounds = 0
+
+[vlm]
+provider = "fake"
+model = "fake"
+
+[image_gen]
+provider = "fake"
+model = "fake"
+
+[plot]
+backend = "plotters"
+"#,
+    )
+    .unwrap();
+}
+
 #[tokio::test]
 async fn lists_six_tools_and_calls_generate_diagram() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    fake_home();
     let server = PaperPrismServer::new();
     let (transport_server, transport_client) = tokio::io::duplex(8192);
 
@@ -62,6 +103,8 @@ async fn lists_six_tools_and_calls_generate_diagram() {
 
 #[tokio::test]
 async fn evaluate_diagram_returns_overall_score() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    fake_home();
     let server = PaperPrismServer::new();
     let (ts, tc) = tokio::io::duplex(8192);
     tokio::spawn(async move {

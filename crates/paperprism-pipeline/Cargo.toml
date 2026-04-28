@@ -19,3 +19,8 @@ tokio              = { workspace = true, features = ["macros", "rt-multi-thread"
 async-trait        = { workspace = true }
 ulid               = { workspace = true }
 paperprism-persist = { workspace = true }
+criterion          = { version = "0.5", features = ["async_tokio"] }
+
+[[bench]]
+name = "pipeline"
+harness = false

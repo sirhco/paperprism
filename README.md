@@ -120,4 +120,4 @@ Edition 2024, MSRV 1.85.
 
 ## License
 
-MIT — see `LICENSE`.
+Apache 2.0 — see `LICENSE`.

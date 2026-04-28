@@ -53,3 +53,25 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
+          arguments: --all-features
+
+  live:
+    name: live ollama (opt-in)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    services:
+      ollama:
+        image: ollama/ollama:latest
+        ports: ["11434:11434"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Pull a small vision model
+        run: |
+          curl -sf http://localhost:11434/api/pull -d '{"name":"qwen2.5-vl:3b"}' | tail -3
+      - name: Run live tests
+        env:
+          RUN_LIVE_TESTS: "1"
+          PP_LIVE_VLM_MODEL: qwen2.5-vl:3b
+        run: cargo test -p paperprism-providers --test live_ollama -- --nocapture

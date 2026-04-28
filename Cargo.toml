@@ -12,6 +12,8 @@ members = [
     "crates/paperprism-mcp",
     "crates/paperprism-studio",
     "crates/paperprism-skill",
+    "crates/paperprism-config",
+    "crates/paperprism-bench",
 ]
 
 [workspace.package]
@@ -19,7 +21,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Chris Olson"]
-license = "MIT"
+license = "Apache 2.0"
 repository = "https://github.com/chrisolson/paperprism"
 homepage = "https://github.com/chrisolson/paperprism"
 
@@ -33,6 +35,8 @@ paperprism-plot      = { path = "crates/paperprism-plot" }
 paperprism-pdf       = { path = "crates/paperprism-pdf" }
 paperprism-cli       = { path = "crates/paperprism-cli" }
 paperprism-mcp       = { path = "crates/paperprism-mcp" }
+paperprism-config    = { path = "crates/paperprism-config" }
+paperprism-bench     = { path = "crates/paperprism-bench" }
 paperprism-persist   = { path = "crates/paperprism-persist" }
 
 # Async + utility

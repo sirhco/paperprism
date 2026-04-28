@@ -13,16 +13,15 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use paperprism_agents::Critic;
+use paperprism_config as cfg;
 use paperprism_core::{
     Agent as _, EventSink, ExpMode, Manifest, NoopEventSink, RunContext, SourceInputs, TaskKind,
-    VlmProvider,
 };
 use paperprism_persist::{
     NdjsonEventSink, RunMetaFile, RunPaths, default_root, write_item_ctx, write_json_atomic,
     write_run_meta,
 };
 use paperprism_pipeline::{Pipeline, TwoPhasePipelineBuilder};
-use paperprism_providers::{FakeImageGenProvider, FakeVlmProvider};
 use rmcp::handler::server::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, Content};
@@ -143,6 +142,10 @@ pub struct GenerateResult {
 #[derive(Debug, Serialize)]
 pub struct EvalResult {
     pub overall: f32,
+    pub faithfulness: Option<f32>,
+    pub conciseness: Option<f32>,
+    pub readability: Option<f32>,
+    pub aesthetics: Option<f32>,
     pub critic_notes: String,
 }
 
@@ -297,6 +300,8 @@ async fn run_pipeline(
     mode: ExpMode,
     max_rounds: u32,
 ) -> Result<GenerateResult, ErrorData> {
+    let conf = cfg::load_or_default()
+        .map_err(|e| ErrorData::internal_error(format!("config: {e}"), None))?;
     let ctx = RunContext::new(task, source, "single");
     let run_id = ctx.run_meta.run_id.clone();
     let paths = RunPaths::new(default_root(), &run_id);
@@ -309,24 +314,25 @@ async fn run_pipeline(
             run_id: run_id.clone(),
             started_at: Utc::now(),
             exp_mode: format!("{mode:?}"),
-            vlm_provider: "fake".into(),
-            vlm_model: "fake".into(),
-            image_provider: "fake".into(),
-            image_model: "fake".into(),
+            vlm_provider: conf.vlm.provider.name().into(),
+            vlm_model: conf.vlm.model.clone(),
+            image_provider: conf.image_gen.provider.name().into(),
+            image_model: conf.image_gen.model.clone(),
         },
     )
     .map_err(|e| ErrorData::internal_error(format!("write run meta: {e}"), None))?;
 
-    let pipeline = TwoPhasePipelineBuilder::new(
-        Arc::new(FakeVlmProvider::default()),
-        Arc::new(FakeImageGenProvider),
-    )
-    .exp_mode(mode)
-    .max_critic_rounds(max_rounds)
-    .vlm_model("fake")
-    .image_model("fake")
-    .run_dir(paths.run_dir())
-    .build();
+    let vlm =
+        cfg::build_vlm(&conf).map_err(|e| ErrorData::internal_error(format!("vlm: {e}"), None))?;
+    let img = cfg::build_image_gen(&conf)
+        .map_err(|e| ErrorData::internal_error(format!("image gen: {e}"), None))?;
+    let pipeline = TwoPhasePipelineBuilder::new(vlm, img)
+        .exp_mode(mode)
+        .max_critic_rounds(max_rounds)
+        .vlm_model(conf.vlm.model.clone())
+        .image_model(conf.image_gen.model.clone())
+        .run_dir(paths.run_dir())
+        .build();
 
     let event_sink = NdjsonEventSink::create(&paths)
         .await
@@ -360,6 +366,8 @@ pub struct BatchResult {
 }
 
 async fn run_batch(m: Manifest, max_concurrent: usize) -> Result<BatchResult, ErrorData> {
+    let conf = cfg::load_or_default()
+        .map_err(|e| ErrorData::internal_error(format!("config: {e}"), None))?;
     let run_id = ulid::Ulid::new().to_string();
     let paths = RunPaths::new(default_root(), &run_id);
     paths
@@ -368,17 +376,18 @@ async fn run_batch(m: Manifest, max_concurrent: usize) -> Result<BatchResult, Er
     write_json_atomic(&paths.manifest(), &m)
         .map_err(|e| ErrorData::internal_error(format!("write manifest: {e}"), None))?;
 
+    let vlm = cfg::build_vlm_from(m.defaults.vlm.provider, &conf)
+        .map_err(|e| ErrorData::internal_error(format!("vlm: {e}"), None))?;
+    let img = cfg::build_image_gen_from(m.defaults.image_gen.provider, &conf)
+        .map_err(|e| ErrorData::internal_error(format!("image gen: {e}"), None))?;
     let pipeline = Arc::new(
-        TwoPhasePipelineBuilder::new(
-            Arc::new(FakeVlmProvider::default()),
-            Arc::new(FakeImageGenProvider),
-        )
-        .exp_mode(m.defaults.exp_mode)
-        .max_critic_rounds(m.defaults.max_critic_rounds)
-        .vlm_model(m.defaults.vlm.model.clone())
-        .image_model(m.defaults.image_gen.model.clone())
-        .run_dir(paths.run_dir())
-        .build(),
+        TwoPhasePipelineBuilder::new(vlm, img)
+            .exp_mode(m.defaults.exp_mode)
+            .max_critic_rounds(m.defaults.max_critic_rounds)
+            .vlm_model(m.defaults.vlm.model.clone())
+            .image_model(m.defaults.image_gen.model.clone())
+            .run_dir(paths.run_dir())
+            .build(),
     );
 
     let mut ctxs = Vec::with_capacity(m.items.len());
@@ -442,10 +451,13 @@ async fn evaluate(args: EvaluateDiagramArgs) -> Result<EvalResult, ErrorData> {
     });
     drop(bytes); // we leave actual image loading to the agent
 
-    let vlm = Arc::new(FakeVlmProvider::default()) as Arc<dyn VlmProvider>;
+    let conf = cfg::load_or_default()
+        .map_err(|e| ErrorData::internal_error(format!("config: {e}"), None))?;
+    let vlm =
+        cfg::build_vlm(&conf).map_err(|e| ErrorData::internal_error(format!("vlm: {e}"), None))?;
     let critic = Critic {
         vlm,
-        model: "fake".into(),
+        model: conf.vlm.model.clone(),
     };
     critic
         .process(&mut ctx)
@@ -457,15 +469,26 @@ async fn evaluate(args: EvaluateDiagramArgs) -> Result<EvalResult, ErrorData> {
         .last()
         .and_then(|i| i.critic_notes.clone())
         .unwrap_or_default();
-    // Heuristic overall score: shorter/cleaner critique = higher quality.
-    let overall = if notes.trim().eq_ignore_ascii_case("no changes needed.") {
-        5.0
-    } else {
-        let len = notes.len() as f32;
-        (5.0 - (len / 400.0)).clamp(1.0, 5.0)
-    };
+
+    use paperprism_core::EvalDim::*;
+    let scores = ctx.eval.as_ref().map(|e| &e.scores);
+    let overall = scores
+        .and_then(|s| s.get(&Overall).copied())
+        .unwrap_or_else(|| {
+            // fallback heuristic when critic didn't emit JSON scores
+            if notes.trim().eq_ignore_ascii_case("no changes needed.") {
+                5.0
+            } else {
+                let len = notes.len() as f32;
+                (5.0 - (len / 400.0)).clamp(1.0, 5.0)
+            }
+        });
     Ok(EvalResult {
         overall,
+        faithfulness: scores.and_then(|s| s.get(&Faithfulness).copied()),
+        conciseness: scores.and_then(|s| s.get(&Conciseness).copied()),
+        readability: scores.and_then(|s| s.get(&Readability).copied()),
+        aesthetics: scores.and_then(|s| s.get(&Aesthetics).copied()),
         critic_notes: notes,
     })
 }
@@ -484,16 +507,19 @@ async fn continue_pipeline(args: ContinueRunArgs) -> Result<GenerateResult, Erro
         last.critic_notes = Some(args.feedback);
     }
 
-    let pipeline = TwoPhasePipelineBuilder::new(
-        Arc::new(FakeVlmProvider::default()),
-        Arc::new(FakeImageGenProvider),
-    )
-    .exp_mode(ExpMode::DevPlannerCritic)
-    .max_critic_rounds(1)
-    .vlm_model("fake")
-    .image_model("fake")
-    .run_dir(paths.run_dir())
-    .build();
+    let conf = cfg::load_or_default()
+        .map_err(|e| ErrorData::internal_error(format!("config: {e}"), None))?;
+    let vlm =
+        cfg::build_vlm(&conf).map_err(|e| ErrorData::internal_error(format!("vlm: {e}"), None))?;
+    let img = cfg::build_image_gen(&conf)
+        .map_err(|e| ErrorData::internal_error(format!("image gen: {e}"), None))?;
+    let pipeline = TwoPhasePipelineBuilder::new(vlm, img)
+        .exp_mode(ExpMode::DevPlannerCritic)
+        .max_critic_rounds(1)
+        .vlm_model(conf.vlm.model.clone())
+        .image_model(conf.image_gen.model.clone())
+        .run_dir(paths.run_dir())
+        .build();
 
     let mut sink = NoopEventSink;
     let final_ctx = pipeline

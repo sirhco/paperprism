@@ -118,9 +118,24 @@ struct OptimizerOutput {
     pdf_excerpts: Option<Vec<String>>,
 }
 
-/// Retriever stub. Full reference-pool retrieval requires the bench dataset
-/// and lands behind `paperprism bench fetch` in M2.
-pub struct Retriever;
+/// Retriever loads the cached PaperBananaBench candidate pool and selects
+/// top-k references via keyword-overlap scoring. If the bench isn't cached
+/// (run `paperprism bench fetch`), it skips silently.
+pub struct Retriever {
+    pub root: std::path::PathBuf,
+    pub k: usize,
+}
+
+impl Default for Retriever {
+    fn default() -> Self {
+        Self {
+            root: std::env::var_os("HOME")
+                .map(|h| std::path::PathBuf::from(h).join(".paperprism"))
+                .unwrap_or_else(|| std::path::PathBuf::from(".paperprism")),
+            k: 10,
+        }
+    }
+}
 
 #[async_trait]
 impl Agent for Retriever {
@@ -129,8 +144,36 @@ impl Agent for Retriever {
     }
 
     async fn process(&self, ctx: &mut RunContext) -> Result<(), AgentError> {
-        ctx.extras
-            .insert("retriever_skipped".into(), serde_json::json!(true));
+        let items = match ctx.task {
+            TaskKind::Diagram => paperprism_bench::load_diagram(&self.root),
+            TaskKind::Plot => paperprism_bench::load_plot(&self.root),
+        };
+        let items = match items {
+            Ok(v) if !v.is_empty() => v,
+            _ => {
+                ctx.extras
+                    .insert("retriever_skipped".into(), serde_json::json!(true));
+                return Ok(());
+            }
+        };
+        let query = ctx
+            .optimized_input
+            .as_ref()
+            .map(|o| o.clarified_intent.clone())
+            .or_else(|| ctx.source.caption.clone())
+            .or_else(|| ctx.source.visual_intent.clone())
+            .unwrap_or_default();
+        let top = paperprism_bench::retrieve_top_k(&items, &query, self.k);
+        let ids: Vec<String> = top.iter().map(|i| i.id.clone()).collect();
+        ctx.extras.insert(
+            "retrieved_refs".into(),
+            serde_json::to_value(&ids).unwrap_or(serde_json::Value::Null),
+        );
+        // Stash full items for the Planner via extras. Stylist reads same.
+        ctx.extras.insert(
+            "retrieved_items".into(),
+            serde_json::to_value(&top).unwrap_or(serde_json::Value::Null),
+        );
         Ok(())
     }
 }
@@ -384,21 +427,79 @@ impl Agent for Critic {
         };
         let resp = self.vlm.complete(req).await?;
 
-        let suggestions = parse_critic_suggestions(&resp.text);
+        let parsed = parse_critic_response(&resp.text);
         if let Some(last) = ctx.iterations.last_mut() {
-            last.critic_notes = Some(suggestions);
+            last.critic_notes = Some(parsed.suggestions.clone());
+        }
+        if let Some(scores) = parsed.scores {
+            ctx.eval = Some(paperprism_core::EvalArtifact {
+                scores: scores.into_map(),
+                commentary: Some(parsed.suggestions),
+            });
         }
         Ok(())
     }
 }
 
-fn parse_critic_suggestions(raw: &str) -> String {
+#[derive(Default)]
+struct ParsedCritic {
+    suggestions: String,
+    scores: Option<Scores>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+struct Scores {
+    #[serde(default)]
+    faithfulness: Option<f32>,
+    #[serde(default)]
+    conciseness: Option<f32>,
+    #[serde(default)]
+    readability: Option<f32>,
+    #[serde(default)]
+    aesthetics: Option<f32>,
+    #[serde(default)]
+    overall: Option<f32>,
+}
+
+impl Scores {
+    fn into_map(self) -> std::collections::BTreeMap<paperprism_core::EvalDim, f32> {
+        use paperprism_core::EvalDim::*;
+        let mut m = std::collections::BTreeMap::new();
+        if let Some(v) = self.faithfulness {
+            m.insert(Faithfulness, v);
+        }
+        if let Some(v) = self.conciseness {
+            m.insert(Conciseness, v);
+        }
+        if let Some(v) = self.readability {
+            m.insert(Readability, v);
+        }
+        if let Some(v) = self.aesthetics {
+            m.insert(Aesthetics, v);
+        }
+        if let Some(v) = self.overall {
+            m.insert(Overall, v);
+        }
+        m
+    }
+}
+
+fn parse_critic_response(raw: &str) -> ParsedCritic {
     #[derive(Deserialize)]
     struct Out {
         critic_suggestions: String,
+        #[serde(default)]
+        scores: Option<Scores>,
     }
     let body = extract_json(raw);
-    serde_json::from_str::<Out>(body)
-        .map(|o| o.critic_suggestions)
-        .unwrap_or_else(|_| raw.trim().to_string())
+    match serde_json::from_str::<Out>(body) {
+        Ok(o) => ParsedCritic {
+            suggestions: o.critic_suggestions,
+            scores: o.scores,
+        },
+        Err(_) => ParsedCritic {
+            suggestions: raw.trim().to_string(),
+            scores: None,
+        },
+    }
 }

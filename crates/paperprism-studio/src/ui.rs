@@ -43,6 +43,16 @@ button:hover { filter:brightness(1.1); }
 .ok { color:var(--ok); }
 .warn { color:var(--warn); }
 .err { color:var(--err); }
+.iters { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; margin:14px 0; }
+.iter { margin:0; }
+.iter img { width:100%; border-radius:6px; border:1px solid #2c3038; background:#fff; }
+.iter figcaption { color:var(--mute); font-size:12px; margin-top:4px; }
+.scores { display:flex; gap:8px; margin:8px 0 12px; flex-wrap:wrap; }
+.score { background:#1c1f26; border-radius:5px; padding:4px 10px; font-size:12px; }
+.score-k { color:var(--mute); margin-right:6px; }
+.score-v { font-weight:600; color:var(--accent); }
+.dropzone { border:2px dashed #2c3038; border-radius:8px; padding:24px; text-align:center; color:var(--mute); }
+.dropzone.over { border-color:var(--accent); color:var(--fg); }
 "#;
 
 fn layout(title: &str, body: &str) -> String {
@@ -180,11 +190,54 @@ async function go(ev) {{
 }
 
 pub async fn batch_form() -> Html<String> {
-    let body = r#"<h1>Batch run</h1>
+    let body = r##"<h1>Batch run</h1>
 <div class="card">
-<p class="muted">Paste a manifest YAML/JSON. The CLI <code>paperprism batch &lt;file&gt;</code> is the equivalent.</p>
-<p class="muted">In Studio, drag-drop manifest upload arrives in M3.5 — for now use the CLI for batches.</p>
-</div>"#;
+<div id="dz" class="dropzone">Drop a manifest YAML/JSON here, or paste below.</div>
+<form id="bf" onsubmit="return submitBatch(event)" style="margin-top:12px">
+  <textarea id="manifest" name="manifest" placeholder="version: 1
+defaults:
+  task: diagram
+  exp_mode: dev_full
+  ..."></textarea>
+  <button type="submit">Run batch</button>
+</form>
+</div>
+<div class="card" id="bstatus" style="display:none">
+  <h2>Batch progress</h2>
+  <div id="brun-id" class="muted"></div>
+  <div id="bevents"></div>
+</div>
+<script>
+const dz = document.getElementById('dz');
+const ta = document.getElementById('manifest');
+['dragover','dragenter'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+dz.addEventListener('drop', async e => {
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  ta.value = await file.text();
+});
+async function submitBatch(ev) {
+  ev.preventDefault();
+  const body = ta.value;
+  const r = await fetch('/api/batch', { method:'POST', headers:{'content-type':'text/plain'}, body });
+  if (!r.ok) {
+    document.getElementById('bevents').innerHTML = '<div class="ev err">' + (await r.text()) + '</div>';
+    document.getElementById('bstatus').style.display='block';
+    return false;
+  }
+  const j = await r.json();
+  document.getElementById('bstatus').style.display='block';
+  document.getElementById('brun-id').textContent = 'run_id ' + j.run_id + ' · ' + j.item_count + ' items';
+  const out = document.getElementById('bevents');
+  const es = new EventSource('/api/runs/' + j.run_id + '/events');
+  es.addEventListener('pipeline', e => {
+    const d = document.createElement('div'); d.className='ev';
+    d.textContent = e.data; out.appendChild(d); out.scrollTop = out.scrollHeight;
+  });
+  return false;
+}
+</script>"##;
     Html(layout("Batch", body))
 }
 
@@ -232,14 +285,36 @@ pub async fn run_detail(Path(run_id): Path<String>) -> Result<Response, StatusCo
         let images: String = (0..iter_count)
             .map(|round| {
                 format!(
-                    r#"<a href="/api/iteration/{run_id}/{item_id}/{round}" target="_blank">round {round}</a>"#
+                    r#"<figure class="iter"><img src="/api/iteration/{run_id}/{item_id}/{round}" alt="round {round}" loading="lazy"/><figcaption>round {round}</figcaption></figure>"#
                 )
             })
             .collect::<Vec<_>>()
-            .join(" · ");
+            .join("");
+        let scores_block = ctx
+            .as_ref()
+            .and_then(|c| c.get("eval"))
+            .and_then(|e| e.get("scores"))
+            .and_then(|s| s.as_object())
+            .map(|m| {
+                let cells: String = m
+                    .iter()
+                    .map(|(k, v)| {
+                        format!(
+                            r#"<span class="score"><span class="score-k">{k}</span><span class="score-v">{}</span></span>"#,
+                            v.as_f64()
+                                .map(|f| format!("{f:.2}"))
+                                .unwrap_or_else(|| "?".into())
+                        )
+                    })
+                    .collect();
+                format!(r#"<div class="scores">{cells}</div>"#)
+            })
+            .unwrap_or_default();
         body.push_str(&format!(
             r##"<div class="card"><h2>{item_id}</h2>
-<div class="muted">{iter_count} iteration(s) — {images}</div>
+<div class="muted">{iter_count} iteration(s)</div>
+{scores_block}
+<div class="iters">{images}</div>
 <form onsubmit="return continueRun(event, '{run_id}', '{item_id}')">
   <label>User feedback (markdown)</label>
   <textarea name="feedback" placeholder="Make the labels larger; use a warmer palette."></textarea>
@@ -273,10 +348,57 @@ async function continueRun(ev, runId, itemId) {
 }
 
 pub async fn settings() -> Html<String> {
-    let body = r#"<h1>Settings</h1>
+    let conf = paperprism_config::load_or_default().unwrap_or_default();
+    let toml_repr = toml::to_string_pretty(&conf).unwrap_or_default();
+    let body = format!(
+        r##"<h1>Settings</h1>
 <div class="card">
-<p class="muted">Provider config lives in <code>~/.paperprism/config.toml</code>.</p>
-<p class="muted">API keys are stored in the OS keyring via <code>paperprism keys set &lt;provider&gt;</code>.</p>
-</div>"#;
-    Html(layout("Settings", body))
+<p class="muted">Edit <code>~/.paperprism/config.toml</code>. API keys live in the OS keyring (<code>paperprism keys set &lt;provider&gt;</code>) — never edited here.</p>
+<form id="cf" onsubmit="return saveCfg(event)">
+  <label>config.toml</label>
+  <textarea name="cfg" style="min-height:280px; font-family:ui-monospace, monospace; font-size:12px;">{toml_repr}</textarea>
+  <button type="submit">Save</button>
+  <span id="cfg-status" class="muted"></span>
+</form>
+</div>
+<script>
+async function saveCfg(ev) {{
+  ev.preventDefault();
+  const txt = document.querySelector('#cf textarea').value;
+  // Parse TOML on the client is heavy; round-trip via the API and let the
+  // server enforce schema.
+  const r = await fetch('/api/config', {{
+    method:'POST', headers:{{'content-type':'application/json'}},
+    body: JSON.stringify(parseToml(txt))
+  }});
+  document.getElementById('cfg-status').textContent = r.ok ? 'saved.' : 'error: ' + (await r.text());
+  return false;
+}}
+// Minimal TOML parser sufficient for the shape we emit. The server-side
+// CliConfig::Deserialize is the source of truth for validation.
+function parseToml(text) {{
+  // Use built-in JSON if user pasted JSON instead of TOML.
+  try {{ return JSON.parse(text); }} catch (_) {{}}
+  const out = {{}};
+  let section = out;
+  for (const raw of text.split('\n')) {{
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const sec = line.match(/^\[([\w.]+)\]$/);
+    if (sec) {{
+      section = sec[1].split('.').reduce((a, k) => (a[k] = a[k] || {{}}), out);
+      continue;
+    }}
+    const m = line.match(/^([\w_]+)\s*=\s*(.+)$/);
+    if (!m) continue;
+    let v = m[2].trim();
+    if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
+    else if (!isNaN(Number(v))) v = Number(v);
+    section[m[1]] = v;
+  }}
+  return out;
+}}
+</script>"##
+    );
+    Html(layout("Settings", &body))
 }

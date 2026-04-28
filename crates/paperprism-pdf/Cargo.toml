@@ -4,8 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = []
+figures = ["dep:lopdf"]
+
 [dependencies]
 serde       = { workspace = true }
 thiserror   = { workspace = true }
 bytes       = { workspace = true }
 pdf-extract = "0.9"
+lopdf       = { version = "0.36", optional = true }

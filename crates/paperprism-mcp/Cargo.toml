@@ -17,6 +17,7 @@ paperprism-pipeline  = { workspace = true }
 paperprism-providers = { workspace = true }
 paperprism-persist   = { workspace = true }
 paperprism-agents    = { workspace = true }
+paperprism-config    = { workspace = true }
 
 anyhow             = { workspace = true }
 async-trait        = { workspace = true }

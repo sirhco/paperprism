@@ -106,10 +106,19 @@ Provide your response strictly in the following JSON format.
 
 ```json
 {
-    "critic_suggestions": "Insert your detailed critique and specific suggestions for improvement here. If the diagram is perfect, write 'No changes needed.'",
-    "revised_description": "Insert the fully revised detailed description here. If no changes are needed, write 'No changes needed.'"
+    "critic_suggestions": "Insert detailed critique and specific suggestions. If the diagram is perfect, write 'No changes needed.'",
+    "revised_description": "Fully revised detailed description. If no changes are needed, write 'No changes needed.'",
+    "scores": {
+        "faithfulness": 4.5,
+        "conciseness": 4.0,
+        "readability": 4.0,
+        "aesthetics": 4.5,
+        "overall": 4.25
+    }
 }
 ```
+
+`scores` are 1.0–5.0 floats. faithfulness = does the figure match methodology + caption. conciseness = no redundant elements. readability = labels and flow are clear. aesthetics = color harmony, typography, layout. overall = weighted summary.
 "#;
 
 pub const PLOT_CRITIC: &str = r#"
@@ -146,10 +155,19 @@ Provide your response strictly in the following JSON format.
 
 ```json
 {
-    "critic_suggestions": "Insert your detailed critique and specific suggestions for improvement here. If the plot is perfect, write 'No changes needed.'",
-    "revised_description": "Insert the fully revised detailed description here. If no changes are needed, write 'No changes needed.'"
+    "critic_suggestions": "Insert detailed critique and specific suggestions. If the plot is perfect, write 'No changes needed.'",
+    "revised_description": "Fully revised detailed description. If no changes are needed, write 'No changes needed.'",
+    "scores": {
+        "faithfulness": 4.5,
+        "conciseness": 4.0,
+        "readability": 4.0,
+        "aesthetics": 4.5,
+        "overall": 4.25
+    }
 }
 ```
+
+`scores` are 1.0–5.0 floats. faithfulness = data accuracy. conciseness = no chartjunk. readability = labels/legend clarity. aesthetics = palette/typography. overall = weighted summary.
 "#;
 
 /// New PaperPrism agent — disambiguates intent, fills context from PDF.

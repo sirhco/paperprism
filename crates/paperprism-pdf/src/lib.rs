@@ -33,10 +33,43 @@ pub enum PdfError {
 
 pub fn extract(path: &Path) -> Result<PdfDoc, PdfError> {
     let text = pdf_extract::extract_text(path).map_err(|e| PdfError::Extract(e.to_string()))?;
-    Ok(PdfDoc {
-        text,
-        figures: Vec::new(),
-    })
+    let figures = extract_figures(path).unwrap_or_default();
+    Ok(PdfDoc { text, figures })
+}
+
+#[cfg(feature = "figures")]
+fn extract_figures(path: &Path) -> Result<Vec<ExtractedFigure>, PdfError> {
+    use lopdf::{Document, Object};
+    let doc = Document::load(path).map_err(|e| PdfError::Extract(e.to_string()))?;
+    let mut figures = Vec::new();
+    for (object_id, obj) in &doc.objects {
+        let stream = match obj {
+            Object::Stream(s) => s,
+            _ => continue,
+        };
+        let dict = &stream.dict;
+        let subtype = dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok());
+        if subtype != Some(b"Image") {
+            continue;
+        }
+        let filter = dict.get(b"Filter").ok().and_then(|o| o.as_name().ok());
+        let mime = match filter {
+            Some(b"DCTDecode") => "image/jpeg",
+            Some(b"FlateDecode") | Some(b"LZWDecode") => "image/png",
+            _ => "application/octet-stream",
+        };
+        figures.push(ExtractedFigure {
+            page: object_id.0,
+            mime: mime.into(),
+            bytes: bytes::Bytes::from(stream.content.clone()),
+        });
+    }
+    Ok(figures)
+}
+
+#[cfg(not(feature = "figures"))]
+fn extract_figures(_path: &Path) -> Result<Vec<ExtractedFigure>, PdfError> {
+    Ok(Vec::new())
 }
 
 /// Extract relevant excerpts heuristically — splits on blank lines, scores each

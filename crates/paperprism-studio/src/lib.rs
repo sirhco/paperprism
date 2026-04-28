@@ -26,6 +26,8 @@ pub fn router(state: AppState) -> Router {
         .route("/settings", get(ui::settings))
         // API
         .route("/api/run", post(api::start_run))
+        .route("/api/batch", post(api::start_batch))
+        .route("/api/config", get(api::config_get).post(api::config_set))
         .route("/api/runs", get(api::list_runs))
         .route("/api/runs/{run_id}", get(api::get_run))
         .route("/api/runs/{run_id}/events", get(api::stream_events))

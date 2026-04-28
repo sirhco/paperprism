@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use paperprism_core::{ExpMode, RunContext, SourceInputs, TaskKind};
+use paperprism_config as cfg;
+use paperprism_core::{ExpMode, Manifest, RunContext, SourceInputs, TaskKind};
 use paperprism_persist::{
-    NdjsonEventSink, RunMetaFile, RunPaths, default_root, write_item_ctx, write_run_meta,
+    NdjsonEventSink, RunMetaFile, RunPaths, default_root, write_item_ctx, write_json_atomic,
+    write_run_meta,
 };
-use paperprism_pipeline::{Pipeline, TwoPhasePipelineBuilder};
-use paperprism_providers::{FakeImageGenProvider, FakeVlmProvider};
+use paperprism_pipeline::{BatchRunner, Pipeline, TwoPhasePipelineBuilder};
 use serde::Deserialize;
 
 use crate::app_state::AppState;
@@ -36,12 +37,11 @@ pub struct StartRunResponse {
     pub run_id: String,
 }
 
-/// Kicks off a single-item pipeline in the background.
-/// Returns immediately with the run_id; UI subscribes to SSE for progress.
 pub async fn start_single_run(
     state: AppState,
     req: StartRunRequest,
 ) -> anyhow::Result<StartRunResponse> {
+    let conf = cfg::load_or_default()?;
     let source = SourceInputs {
         method_text: req.method_text.clone(),
         caption: req.caption.clone(),
@@ -58,10 +58,10 @@ pub async fn start_single_run(
             run_id: run_id.clone(),
             started_at: Utc::now(),
             exp_mode: format!("{:?}", req.exp_mode),
-            vlm_provider: "fake".into(),
-            vlm_model: "fake".into(),
-            image_provider: "fake".into(),
-            image_model: "fake".into(),
+            vlm_provider: conf.vlm.provider.name().into(),
+            vlm_model: conf.vlm.model.clone(),
+            image_provider: conf.image_gen.provider.name().into(),
+            image_model: conf.image_gen.model.clone(),
         },
     )?;
 
@@ -70,23 +70,20 @@ pub async fn start_single_run(
     let inner_sink: Box<dyn paperprism_core::EventSink> = Box::new(event_sink.handle());
     let mut sink = BroadcastEventSink::new(tx, inner_sink);
 
-    let pipeline = TwoPhasePipelineBuilder::new(
-        Arc::new(FakeVlmProvider::default()),
-        Arc::new(FakeImageGenProvider),
-    )
-    .exp_mode(req.exp_mode)
-    .max_critic_rounds(req.max_critic_rounds)
-    .vlm_model("fake")
-    .image_model("fake")
-    .run_dir(paths.run_dir())
-    .build();
+    let pipeline =
+        TwoPhasePipelineBuilder::new(cfg::build_vlm(&conf)?, cfg::build_image_gen(&conf)?)
+            .exp_mode(req.exp_mode)
+            .max_critic_rounds(req.max_critic_rounds)
+            .vlm_model(conf.vlm.model.clone())
+            .image_model(conf.image_gen.model.clone())
+            .run_dir(paths.run_dir())
+            .build();
 
     let state_clone = state.clone();
     let paths_clone = paths.clone();
     let run_id_clone = run_id.clone();
     tokio::spawn(async move {
-        let res = pipeline.run(ctx, &mut sink).await;
-        match res {
+        match pipeline.run(ctx, &mut sink).await {
             Ok(final_ctx) => {
                 let _ = write_item_ctx(&paths_clone, &final_ctx);
                 state_clone.finish(&run_id_clone, true).await;
@@ -101,6 +98,91 @@ pub async fn start_single_run(
     Ok(StartRunResponse { run_id })
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BatchResponse {
+    pub run_id: String,
+    pub item_count: usize,
+}
+
+pub async fn start_batch(state: AppState, m: Manifest) -> anyhow::Result<BatchResponse> {
+    let conf = cfg::load_or_default()?;
+    let run_id = ulid::Ulid::new().to_string();
+    let paths = RunPaths::new(default_root(), &run_id);
+    paths.ensure_run_dir()?;
+    write_json_atomic(&paths.manifest(), &m)?;
+    write_run_meta(
+        &paths,
+        &RunMetaFile {
+            run_id: run_id.clone(),
+            started_at: Utc::now(),
+            exp_mode: format!("{:?}", m.defaults.exp_mode),
+            vlm_provider: m.defaults.vlm.provider.name().into(),
+            vlm_model: m.defaults.vlm.model.clone(),
+            image_provider: m.defaults.image_gen.provider.name().into(),
+            image_model: m.defaults.image_gen.model.clone(),
+        },
+    )?;
+
+    let tx = state.register(&run_id).await;
+    let event_sink = NdjsonEventSink::create(&paths).await?;
+    let inner_sink: Box<dyn paperprism_core::EventSink> = Box::new(event_sink.handle());
+    let sink = crate::broadcast_sink::BroadcastEventSink::new(tx, inner_sink);
+
+    let vlm = cfg::build_vlm_from(m.defaults.vlm.provider, &conf)?;
+    let img = cfg::build_image_gen_from(m.defaults.image_gen.provider, &conf)?;
+    let pipeline = Arc::new(
+        TwoPhasePipelineBuilder::new(vlm, img)
+            .exp_mode(m.defaults.exp_mode)
+            .max_critic_rounds(m.defaults.max_critic_rounds)
+            .vlm_model(m.defaults.vlm.model.clone())
+            .image_model(m.defaults.image_gen.model.clone())
+            .run_dir(paths.run_dir())
+            .build(),
+    );
+
+    let mut ctxs = Vec::with_capacity(m.items.len());
+    for item in &m.items {
+        let task = item.task.unwrap_or(m.defaults.task);
+        let method_text = match (&item.method_text_path, &item.method_text) {
+            (Some(p), _) => std::fs::read_to_string(p).ok(),
+            (_, Some(t)) => Some(t.clone()),
+            _ => None,
+        };
+        let mut ctx = RunContext::new(
+            task,
+            SourceInputs {
+                method_text,
+                caption: item.caption.clone(),
+                visual_intent: item.visual_intent.clone(),
+                csv_path: item.csv_path.clone(),
+                pdf_paths: item.pdf_path.clone().into_iter().collect(),
+                ..Default::default()
+            },
+            item.id.clone(),
+        );
+        ctx.run_meta.run_id = run_id.clone();
+        ctxs.push(ctx);
+    }
+    let item_count = ctxs.len();
+
+    // Sink consumed; tx for batch progress can be added later. For now just
+    // run the batch and persist results.
+    drop(sink);
+    let state_clone = state.clone();
+    let paths_clone = paths.clone();
+    let run_id_clone = run_id.clone();
+    tokio::spawn(async move {
+        let runner = BatchRunner::new(pipeline, 4);
+        let results = runner.run_all(ctxs).await;
+        for r in results.into_iter().flatten() {
+            let _ = write_item_ctx(&paths_clone, &r);
+        }
+        state_clone.finish(&run_id_clone, true).await;
+    });
+
+    Ok(BatchResponse { run_id, item_count })
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ContinueRunRequest {
     pub item_id: String,
@@ -112,6 +194,7 @@ pub async fn continue_run(
     run_id: String,
     req: ContinueRunRequest,
 ) -> anyhow::Result<StartRunResponse> {
+    let conf = cfg::load_or_default()?;
     let paths = RunPaths::new(default_root(), &run_id);
     let ctx_path = paths.item_ctx(&req.item_id);
     let text = std::fs::read_to_string(&ctx_path)?;
@@ -128,17 +211,14 @@ pub async fn continue_run(
     let inner_sink: Box<dyn paperprism_core::EventSink> = Box::new(event_sink.handle());
     let mut sink = BroadcastEventSink::new(tx, inner_sink);
 
-    // Re-run only the critic loop with one round to apply feedback.
-    let pipeline = TwoPhasePipelineBuilder::new(
-        Arc::new(FakeVlmProvider::default()),
-        Arc::new(FakeImageGenProvider),
-    )
-    .exp_mode(ExpMode::DevPlannerCritic)
-    .max_critic_rounds(1)
-    .vlm_model("fake")
-    .image_model("fake")
-    .run_dir(paths.run_dir())
-    .build();
+    let pipeline =
+        TwoPhasePipelineBuilder::new(cfg::build_vlm(&conf)?, cfg::build_image_gen(&conf)?)
+            .exp_mode(ExpMode::DevPlannerCritic)
+            .max_critic_rounds(1)
+            .vlm_model(conf.vlm.model.clone())
+            .image_model(conf.image_gen.model.clone())
+            .run_dir(paths.run_dir())
+            .build();
 
     let state_clone = state.clone();
     let paths_clone = paths.clone();

@@ -108,7 +108,7 @@ impl TwoPhasePipeline {
                 vlm: self.vlm.clone(),
                 model: self.vlm_model.clone(),
             }),
-            AgentKind::Retriever => Box::new(Retriever),
+            AgentKind::Retriever => Box::new(Retriever::default()),
             AgentKind::Planner => Box::new(Planner {
                 vlm: self.vlm.clone(),
                 model: self.vlm_model.clone(),

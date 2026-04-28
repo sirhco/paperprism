@@ -6,7 +6,7 @@ class Paperprism < Formula
   desc "Multi-agent academic figure generator (Rust port of PaperBanana)"
   homepage "https://github.com/chrisolson/paperprism"
   version "0.1.0"
-  license "MIT"
+  license "Apache 2.0"
 
   on_macos do
     on_arm do

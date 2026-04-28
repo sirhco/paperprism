@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::Stream;
+use paperprism_core::Manifest;
 use paperprism_persist::default_root;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
@@ -85,6 +86,35 @@ pub async fn continue_run(
         .await
         .map_err(ApiError::from)?;
     Ok(Json(resp))
+}
+
+pub async fn start_batch(
+    State(state): State<AppState>,
+    body: String,
+) -> Result<Json<crate::runner::BatchResponse>, ApiError> {
+    let m: Manifest = if body.trim_start().starts_with('{') {
+        serde_json::from_str(&body)
+            .map_err(|e| ApiError::Internal(format!("manifest parse: {e}")))?
+    } else {
+        serde_yaml::from_str(&body)
+            .map_err(|e| ApiError::Internal(format!("manifest parse: {e}")))?
+    };
+    let resp = crate::runner::start_batch(state, m).await?;
+    Ok(Json(resp))
+}
+
+pub async fn config_get() -> Result<Json<paperprism_config::CliConfig>, ApiError> {
+    let conf =
+        paperprism_config::load_or_default().map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(conf))
+}
+
+pub async fn config_set(
+    Json(conf): Json<paperprism_config::CliConfig>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let path = paperprism_config::config_path();
+    paperprism_config::write(&path, &conf).map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 pub async fn iteration_image(
