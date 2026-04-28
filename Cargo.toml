@@ -21,23 +21,24 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Chris Olson"]
-license = "Apache 2.0"
+license = "Apache-2.0"
 repository = "https://github.com/chrisolson/paperprism"
 homepage = "https://github.com/chrisolson/paperprism"
 
 [workspace.dependencies]
-# Internal
-paperprism-core      = { path = "crates/paperprism-core" }
-paperprism-providers = { path = "crates/paperprism-providers" }
-paperprism-agents    = { path = "crates/paperprism-agents" }
-paperprism-pipeline  = { path = "crates/paperprism-pipeline" }
-paperprism-plot      = { path = "crates/paperprism-plot" }
-paperprism-pdf       = { path = "crates/paperprism-pdf" }
-paperprism-cli       = { path = "crates/paperprism-cli" }
-paperprism-mcp       = { path = "crates/paperprism-mcp" }
-paperprism-config    = { path = "crates/paperprism-config" }
-paperprism-bench     = { path = "crates/paperprism-bench" }
-paperprism-persist   = { path = "crates/paperprism-persist" }
+# Internal — version pinned to workspace.package.version so cargo-deny's
+# wildcard ban is satisfied and `cargo publish` succeeds.
+paperprism-core      = { path = "crates/paperprism-core",      version = "0.1.0" }
+paperprism-providers = { path = "crates/paperprism-providers", version = "0.1.0" }
+paperprism-agents    = { path = "crates/paperprism-agents",    version = "0.1.0" }
+paperprism-pipeline  = { path = "crates/paperprism-pipeline",  version = "0.1.0" }
+paperprism-plot      = { path = "crates/paperprism-plot",      version = "0.1.0" }
+paperprism-pdf       = { path = "crates/paperprism-pdf",       version = "0.1.0" }
+paperprism-cli       = { path = "crates/paperprism-cli",       version = "0.1.0" }
+paperprism-mcp       = { path = "crates/paperprism-mcp",       version = "0.1.0" }
+paperprism-config    = { path = "crates/paperprism-config",    version = "0.1.0" }
+paperprism-bench     = { path = "crates/paperprism-bench",     version = "0.1.0" }
+paperprism-persist   = { path = "crates/paperprism-persist",   version = "0.1.0" }
 
 # Async + utility
 tokio        = { version = "1.40", default-features = false, features = ["macros", "rt-multi-thread", "fs", "process", "io-util", "sync", "time"] }

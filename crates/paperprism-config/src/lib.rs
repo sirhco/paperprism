@@ -45,6 +45,7 @@ pub struct Providers {
     pub shimmy: Option<ShimmyCfg>,
     pub gemini_direct: Option<GeminiCfg>,
     pub gemini_vertex: Option<VertexCfg>,
+    pub mflux: Option<MfluxCfg>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +63,10 @@ pub struct VertexCfg {
     pub project: String,
     pub location: String,
 }
+
+/// MFlux config TOML shape. Same fields as `paperprism_core::MfluxOptions`,
+/// re-exported so existing consumers keep working.
+pub type MfluxCfg = paperprism_core::MfluxOptions;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlotCfg {
@@ -261,12 +266,15 @@ pub fn build_vlm_from(
 
 pub fn build_image_gen_from(
     provider: ProviderId,
-    _cfg: &CliConfig,
+    cfg: &CliConfig,
 ) -> anyhow::Result<Arc<dyn ImageGenProvider>> {
     let raw: Arc<dyn ImageGenProvider> = match provider {
         ProviderId::Fake => Arc::new(FakeImageGenProvider),
         ProviderId::GeminiDirect => Arc::new(GeminiDirectProvider::new(need_secret(provider)?)),
-        ProviderId::Mflux => Arc::new(MfluxProvider::default()),
+        ProviderId::Mflux => {
+            let mflux = cfg.providers.mflux.clone().unwrap_or_default();
+            Arc::new(MfluxProvider::from_cfg(&mflux))
+        }
         ProviderId::GeminiVertex => {
             anyhow::bail!("gemini_vertex requires async init; not yet wired");
         }

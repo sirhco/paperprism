@@ -45,6 +45,28 @@ jobs:
       - run: cargo build --workspace
       - run: cargo test --workspace
 
+  wasm:
+    name: studio wasm32 hydrate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm32-hydrate
+      - name: Check hydrate (wasm32)
+        run: |
+          cargo check -p paperprism-studio \
+            --no-default-features --features hydrate \
+            --target wasm32-unknown-unknown
+      - name: Install cargo-leptos
+        run: cargo install --locked cargo-leptos
+      - name: Build studio with cargo-leptos
+        run: cargo leptos build --release --project paperprism-studio
+        continue-on-error: true  # cargo-leptos detection lenient until M3.6
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest

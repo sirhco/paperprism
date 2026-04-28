@@ -183,7 +183,8 @@ base_url = "http://localhost:11435"
 
 ## 4. mflux (local, Apple Silicon image gen)
 
-MLX-based image generation. Apple Silicon only.
+MLX-based image generation. Apple Silicon only. mflux ships a family of
+console_scripts — paperprism dispatches to the right binary per variant.
 
 ### Install
 
@@ -191,46 +192,101 @@ MLX-based image generation. Apple Silicon only.
 pip install mflux
 ```
 
-Verify:
+Verify any one binary:
 
 ```sh
 mflux-generate --model schnell --prompt "test" --steps 2 --output /tmp/test.png
 ```
+
+### Variant catalog
+
+Pick the variant via Studio → Settings → MFlux, or set
+`providers.mflux.variant` in `config.toml`.
+
+| Slug                  | Binary                          | Task        | Default steps | Approx size |
+|-----------------------|---------------------------------|-------------|---------------|-------------|
+| `flux1`               | `mflux-generate`                | t2i         | 14            | ~24 GB      |
+| `z-image`             | `mflux-generate-z-image`        | t2i         | 50            | ~12 GB      |
+| `z-image-turbo`       | `mflux-generate-z-image-turbo`  | t2i         | 9             | ~12 GB      |
+| `flux2-klein-4b`      | `mflux-generate-flux2`          | t2i         | 4             | ~15 GB      |
+| `flux2-klein-9b`      | `mflux-generate-flux2`          | t2i         | 4             | ~32 GB      |
+| `flux2-klein-base-4b` | `mflux-generate-flux2`          | t2i         | 50            | ~15 GB      |
+| `flux2-klein-base-9b` | `mflux-generate-flux2`          | t2i         | 50            | ~32 GB      |
+| `flux2-edit`          | `mflux-generate-flux2-edit`     | edit        | 4             | ~15 GB      |
+| `fibo`                | `mflux-generate-fibo`           | t2i         | 50            | ~32 GB      |
+| `fibo-lite`           | `mflux-generate-fibo`           | t2i         | 8             | ~32 GB      |
+| `fibo-edit`           | `mflux-generate-fibo-edit`      | edit        | 50            | ~32 GB      |
+| `fibo-edit-rmbg`      | `mflux-generate-fibo-edit`      | bg removal  | 10            | ~32 GB      |
+| `qwen`                | `mflux-generate-qwen`           | t2i         | 30            | ~58 GB      |
+| `qwen-edit`           | `mflux-generate-qwen-edit`      | edit        | 30            | ~58 GB      |
+| `seedvr2-3b`          | `mflux-generate-seedvr2`        | upscale     | 1             | ~6 GB       |
+| `seedvr2-7b`          | `mflux-generate-seedvr2`        | upscale     | 1             | ~14 GB      |
+| `depth-pro`           | `mflux-save-depth`              | depth map   | —             | ~2 GB       |
+
+The Studio Settings page reads the same catalog and shows only the flags
+each variant accepts (steps / guidance / quantize / negative-prompt /
+LoRA / dimensions / resolution / softness / low-ram / mlx-cache-limit /
+prompt-file / metadata / mask-path).
 
 ### Config
 
 ```toml
 [image_gen]
 provider = "mflux"
-model = "schnell"        # or "dev"
+model = "schnell"  # ignored when providers.mflux.variant is set
+
+[providers.mflux]
+variant = "flux2-klein-4b"   # see catalog above
+bin_dir = "/opt/homebrew/bin" # optional; falls back to PATH
+steps = 4
+guidance = 1.0
+width = 1024
+height = 560
+quantize = 8
+# variant-specific knobs:
+# negative_prompt = "..."     # z-image, flux1, qwen
+# lora_paths = ["a.safetensors"]
+# lora_scales = [0.5]
+# resolution = "2x"           # seedvr2 only
+# softness = 0.0              # seedvr2 only
+# low_ram = true              # seedvr2 only
+# mlx_cache_limit_gb = 16     # seedvr2 only
+# prompt_file = "p.json"      # fibo / fibo-lite
+# metadata = true             # fibo / fibo-edit
+# mask_path = "/path/mask.png" # fibo-edit
 ```
+
+Edit / upscale / depth variants need a reference image — paperprism maps
+`ImageGenRequest.reference_images` to `--image-paths` (or `--image-path`
+for single-input variants). They're only useful in flows like Polish
+where the pipeline already has a candidate image.
 
 ### Modes
 
-PaperPrism's mflux provider has two execution modes:
+paperprism's mflux provider has two execution modes:
 
-- **Shell** (default, in code) — spawns `mflux-generate` per call.
-  Reliable, simple, but pays MLX model load (~3s) on every invocation.
+- **Shell** (default for every variant) — spawns the variant binary per
+  call. Reliable, simple, but pays MLX model load (~3s) on every
+  invocation.
 - **Sidecar** — long-lived `mflux-generate --serve` subprocess with
   newline-delimited JSON over stdin/stdout. Reuses loaded model across
-  calls. ~10× faster for batch runs.
-
-To opt into sidecar mode programmatically:
+  calls. ~10× faster for batch runs. Restricted to the legacy `flux1`
+  variant — none of the per-model binaries support `--serve`.
 
 ```rust
 let provider = MfluxProvider::default().with_mode(MfluxMode::Sidecar);
 ```
 
-A config knob to toggle modes is on the M2.5 list — for now CLI uses
-shell mode.
-
 ### Troubleshooting
 
-- **"spawn mflux: No such file or directory"** — `mflux-generate` not on
-  PATH. Run `pip install mflux` in your active Python env, or set the
-  `bin` field in the provider config.
-- **"mflux exit Some(1)"** — usually OOM. Try fewer steps, smaller model
-  (`schnell` over `dev`), or smaller batch size.
+- **"spawn mflux-...: No such file or directory"** — that variant's
+  binary isn't on PATH. Run `pip install mflux` in the active Python env;
+  or set `providers.mflux.bin_dir` to the dir containing the binaries.
+- **"mflux (variant) exit Some(1)"** — usually OOM. Drop `quantize` to 4,
+  pick a smaller variant (`flux2-klein-4b` over `qwen`), or fewer steps.
+- **"requires reference images"** — the chosen variant is edit/upscale/
+  depth and the run didn't supply any. Switch to a t2i variant or use a
+  flow (Polish) that produces a candidate first.
 - **Limitation**: Apple Silicon only. On Intel Mac / Linux / Windows,
   fall back to Gemini Direct or skip diagram generation.
 

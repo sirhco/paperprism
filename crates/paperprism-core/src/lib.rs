@@ -10,6 +10,7 @@ pub mod error;
 pub mod event;
 pub mod exp_mode;
 pub mod manifest;
+pub mod mflux;
 pub mod provider;
 
 pub use agent::{Agent, AgentKind};
@@ -22,6 +23,7 @@ pub use error::{AgentError, PipelineError, ProviderError};
 pub use event::{CriticVerdict, EventSink, ImageId, NoopEventSink, PipelineEvent};
 pub use exp_mode::{CriticLoopConfig, ExpMode};
 pub use manifest::{Manifest, ManifestDefaults, ManifestItem, ProviderRef};
+pub use mflux::{MfluxCaps, MfluxOptions, MfluxTask, MfluxVariant};
 pub use provider::{
     ImageGenProvider, ImageGenRequest, ImageGenResponse, ProviderId, VlmProvider, VlmRequest,
     VlmResponse,

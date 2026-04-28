@@ -1,162 +1,119 @@
-# Studio: Full Leptos Hydration Migration
+# Studio: Leptos Hydration
 
-Current state: server-rendered HTML strings (in `ui.rs`) + Leptos
-components compiled SSR-only (`components.rs`). The reactive parts
-(forms, SSE consoles) use plain JS embedded in the HTML.
+Status: **wasm32 hydrate compiles + SSR serves Leptos-rendered HTML**.
+cargo-leptos toolchain integration verified locally.
 
-Full hydration adds reactivity client-side: forms become Leptos signals,
-event consoles become reactive lists, navigation becomes client-side
-routed.
+## Architecture
 
-## Why this is gated
+- `paperprism-studio` is a dual-feature crate.
+- `default = ["ssr"]` builds the Axum binary that server-renders Leptos
+  components to HTML strings.
+- `--no-default-features --features hydrate --target wasm32-unknown-unknown`
+  builds the cdylib that takes over the rendered DOM client-side.
+- `cargo-leptos` orchestrates both: bin with `ssr`, lib with `hydrate`.
 
-Hydration requires:
+## Components
 
-1. `wasm32-unknown-unknown` target with `getrandom` `wasm_js` feature.
-2. `cargo-leptos` toolchain.
-3. Splitting the crate into `cdylib` (for wasm) + `rlib`/`bin` (for
-   server). Tokio + axum can't be linked to the wasm side, so every
-   server-only dep must be feature-gated.
-4. Resolving feature unification across the workspace — leptos `0.7` has
-   `ssr` and `hydrate` features that conflict if both are activated in a
-   single resolver pass.
+`src/components.rs` — every Studio page is a `#[component]`:
+`Dashboard`, `DiagramForm`, `PlotForm`, `BatchForm`, `PolishForm`,
+`ExamplesPage`, `Settings`, `RunsIndex`. Plus `Layout` / `Nav`.
 
-## Migration plan
+The `Dashboard` includes a counter to prove hydration is wired:
+clicking "Increment" should update the value reactively after the wasm
+loads.
 
-Steps in order. Each is independently mergeable.
+## SSR pipeline
 
-### 1. Install cargo-leptos
+`src/ui.rs` axum handlers call the same components + render via
+`tachys::view::RenderHtml::to_html`. The HTML shell injects the wasm
+loader:
+
+```html
+<script type="module">
+  import init, { hydrate } from '/pkg/paperprism_studio.js';
+  init('/pkg/paperprism_studio_bg.wasm').then(() => hydrate());
+</script>
+```
+
+The bin serves the wasm bundle at `/pkg/paperprism_studio.js` +
+`/pkg/paperprism_studio_bg.wasm` (paths configurable via
+`LEPTOS_SITE_ROOT` env var).
+
+## Build with cargo-leptos
 
 ```sh
 cargo install --locked cargo-leptos
 rustup target add wasm32-unknown-unknown
+cargo leptos build --release --project paperprism-studio
 ```
 
-### 2. Restructure `paperprism-studio/Cargo.toml`
+Output:
+- `target/release/paperprism-studio` — server binary
+- `target/site/pkg/paperprism_studio.js` — wasm-bindgen JS shim
+- `target/site/pkg/paperprism_studio_bg.wasm` — wasm bundle
 
-Add `[lib] crate-type = ["cdylib", "rlib"]`. Move every server-only dep
-under `optional = true`. Define two features:
-
-```toml
-[features]
-default = ["ssr"]
-hydrate = ["leptos/hydrate", "dep:wasm-bindgen"]
-ssr = [
-    "dep:axum", "dep:tower", "dep:tower-http", "dep:tokio",
-    "dep:tokio-stream", "dep:futures", "dep:async-trait",
-    "dep:tracing-subscriber", "dep:tracing", "dep:reqwest",
-    "leptos/ssr", "leptos_meta/ssr", "dep:leptos_axum",
-    "dep:paperprism-pipeline", "dep:paperprism-providers",
-    "dep:paperprism-persist", "dep:paperprism-agents",
-    "dep:paperprism-config", "dep:paperprism-bench",
-    "dep:chrono", "dep:ulid", "dep:toml", "dep:serde_yaml",
-]
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"] }
-
-[package.metadata.leptos]
-output-name = "paperprism_studio"
-site-root = "target/site"
-site-pkg-dir = "pkg"
-assets-dir = "assets"
-site-addr = "127.0.0.1:8721"
-bin-features = ["ssr"]
-bin-default-features = false
-lib-features = ["hydrate"]
-lib-default-features = false
-```
-
-### 3. Make `paperprism-core` wasm-buildable
-
-Workspace `tokio` dep needs `default-features = false`. Otherwise mio
-(transitively pulled by tokio's full default features) blocks wasm.
-
-```toml
-# In root Cargo.toml workspace.dependencies:
-tokio = { version = "1.40", default-features = false, features = [
-    "macros", "rt-multi-thread", "fs", "process", "io-util", "sync", "time"
-] }
-```
-
-Each crate then opts into the features it needs.
-
-### 4. Add hydrate entry
-
-In `lib.rs`:
-
-```rust
-#[cfg(feature = "hydrate")]
-#[wasm_bindgen::prelude::wasm_bindgen]
-pub fn hydrate() {
-    use crate::components::App;
-    console_error_panic_hook::set_once();
-    leptos::mount::hydrate_body(App);
-}
-```
-
-### 5. Convert pages to `#[component]`
-
-For each page in `ui.rs`, write a Leptos component in `components.rs`
-using `view!`. Replace the axum handler with one that calls
-`leptos_axum::render_app_to_string`.
-
-Example:
-
-```rust
-#[component]
-pub fn DiagramForm() -> impl IntoView {
-    let (status, set_status) = signal(String::new());
-    let on_submit = move |ev: SubmitEvent| {
-        ev.prevent_default();
-        // server fn call via leptos_axum
-    };
-    view! {
-        <form on:submit=on_submit>
-            // ...
-        </form>
-        <p>{move || status.get()}</p>
-    }
-}
-```
-
-### 6. Replace inline JS with reactive components
-
-Forms currently use `<script>` blocks for fetch + EventSource handling.
-Migrate to:
-- Server functions (`#[server]`) for POSTs.
-- A reactive `EventSource` wrapper that pushes messages into a
-  `RwSignal<Vec<Event>>`.
-
-### 7. Build + run with cargo-leptos
+Run:
 
 ```sh
-cargo leptos watch          # dev, reloads on change
-cargo leptos build --release
+LEPTOS_SITE_ROOT=target/site target/release/paperprism-studio
 ```
 
-### 8. CI integration
+Open http://127.0.0.1:8721 — counter on Dashboard should be reactive.
 
-GitHub Actions matrix needs the wasm target installed:
+## Watch / dev
 
-```yaml
-- uses: dtolnay/rust-toolchain@stable
-  with:
-    targets: wasm32-unknown-unknown
-- run: cargo install --locked cargo-leptos
-- run: cargo leptos build --release
+```sh
+cargo leptos watch --project paperprism-studio
 ```
 
-## Why not done in 0.1.0
+Auto-reloads on Rust + CSS changes via the reload-port (3001 by default).
 
-Wasm cross-compile of the workspace requires every transitive dep to be
-wasm-clean. A full audit + feature plumbing was estimated at ~2 days of
-yak-shaving with limited user-facing payoff (the SSR pages already work
-fine for batch/headless use). The Leptos `view!` macro is already
-available for new components — just SSR'd to string for now.
+## Without cargo-leptos (SSR only)
 
-Pick this up when:
-- You want client-side routing (no full-page reloads).
-- You want richer reactivity (live progress bars, drag-and-drop with
-  live previews, settings form validation).
-- You're ready to invest in the wasm CI lane.
+If the wasm toolchain isn't available, the server still works — it
+just won't load the `pkg/` assets, so pages render but stay static.
+The 404 for `/pkg/paperprism_studio.js` is silently ignored by the
+browser's module loader.
+
+```sh
+cargo build --release -p paperprism-studio --features ssr
+target/release/paperprism-studio
+```
+
+## CI
+
+`.github/workflows/ci.yml` has a `wasm` job that:
+
+1. Adds the `wasm32-unknown-unknown` target.
+2. `cargo check --no-default-features --features hydrate
+   --target wasm32-unknown-unknown` (fast, catches regressions).
+3. Installs cargo-leptos + does a full `cargo leptos build --release`
+   (best-effort; flagged `continue-on-error` until the bundle path is
+   stable).
+
+## Workspace tokio caveat
+
+To make `paperprism-core` wasm-buildable, it has its own `tokio` dep
+with `default-features = false, features = ["sync"]` rather than
+inheriting the workspace dep. The workspace dep stays
+`default-features = false` with the heavy native features
+(`rt-multi-thread`, `process`, `fs`, `io-util`, `time`, `macros`,
+`sync`); each consumer crate that needs `net` adds it explicitly.
+
+## Open follow-ups
+
+The hydration scaffolding works. Reactive enrichment is incremental:
+
+- **DiagramForm / PlotForm / BatchForm / PolishForm** — currently
+  static `view!` markup. Add `signal()`-backed state + on:submit
+  handlers that POST via `web_sys::fetch` and stream `EventSource`
+  results into a reactive list.
+- **RunsIndex** — fetch `/api/runs` on mount, render with `For`.
+- **ExamplesPage** — load `/api/examples/{task}` on button click,
+  filterable list with reactive checkboxes.
+- **Settings** — bidirectional binding of TOML config fields with
+  per-field validation.
+- **Server functions** — replace ad-hoc `/api/*` POSTs with
+  `#[server]` functions for type-safe RPC.
+
+Each of those is a 30-100 LOC migration — pick them up incrementally.

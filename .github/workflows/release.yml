@@ -48,7 +48,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.target }},wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -59,6 +59,10 @@ jobs:
         run: |
           pip install ziglang
           cargo install --locked cargo-zigbuild
+
+      - name: Install cargo-leptos
+        run: cargo install --locked cargo-leptos
+        continue-on-error: true
 
       - name: Build
         shell: bash
@@ -80,6 +84,11 @@ jobs:
               "target/${{ matrix.target }}/release/$bin"
           done
 
+      - name: Build studio wasm bundle (best-effort)
+        shell: bash
+        run: cargo leptos build --release --project paperprism-studio
+        continue-on-error: true
+
       - name: Stage artifacts
         shell: bash
         env:
@@ -92,6 +101,10 @@ jobs:
           for bin in paperprism paperprism-mcp paperprism-studio; do
             cp "target/${TARGET}/release/${bin}${EXT:-}" "$stage/"
           done
+          if [[ -d target/site/pkg ]]; then
+            mkdir -p "$stage/site/pkg"
+            cp -r target/site/pkg/. "$stage/site/pkg/" || true
+          fi
           cp README.md LICENSE "$stage/"
           if [[ "${{ matrix.archive }}" == "zip" ]]; then
             7z a -tzip "${stage}.zip" "$stage"

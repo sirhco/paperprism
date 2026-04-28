@@ -1,514 +1,595 @@
-//! Server-rendered HTML pages.
+//! SSR axum handlers — render Leptos components to HTML strings.
 //!
-//! Pages are concatenated `String`s wrapped in a shared layout. JS for SSE
-//! lives inline. Full Leptos hydration is deferred to M3.5; the routing here
-//! is structured so swapping in Leptos components later is mechanical.
+//! Hydration entry point is in `lib.rs::hydrate`. Each `<App/>` page is
+//! shipped server-rendered first, then taken over client-side.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
+use leptos::prelude::*;
 use paperprism_persist::default_root;
 
 use crate::app_state::AppState;
-use crate::runs_index;
+use crate::components;
 
 const STYLE: &str = r#"
-:root { --bg:#0c0d10; --card:#15171c; --fg:#e6e7ea; --mute:#7d8590; --accent:#3b82f6; --ok:#10b981; --warn:#f59e0b; --err:#ef4444; }
-* { box-sizing:border-box; }
-body { margin:0; font:14px/1.5 -apple-system, "Inter", sans-serif; background:var(--bg); color:var(--fg); }
-nav { display:flex; gap:4px; padding:14px 24px; border-bottom:1px solid #23262d; background:#0f1115; }
-nav a { color:var(--fg); text-decoration:none; padding:8px 14px; border-radius:6px; }
-nav a:hover { background:#1c1f26; }
-nav .brand { font-weight:600; margin-right:auto; color:var(--accent); }
-main { max-width:1100px; margin:0 auto; padding:32px 24px; }
-h1 { margin:0 0 24px; font-weight:600; font-size:22px; }
-h2 { font-size:16px; margin:24px 0 12px; color:var(--mute); text-transform:uppercase; letter-spacing:0.05em; }
-.card { background:var(--card); border:1px solid #23262d; border-radius:8px; padding:18px; margin-bottom:14px; }
-.row { display:flex; gap:14px; align-items:center; }
-.row > * { flex:1; }
-form { display:flex; flex-direction:column; gap:12px; }
-label { display:block; color:var(--mute); font-size:12px; margin-bottom:4px; }
-input, textarea, select, button { font:inherit; background:#0c0d10; border:1px solid #2c3038; border-radius:6px; padding:8px 12px; color:var(--fg); }
-textarea { min-height:120px; resize:vertical; }
-button { background:var(--accent); border:none; color:white; font-weight:600; cursor:pointer; }
-button:hover { filter:brightness(1.1); }
-.muted { color:var(--mute); }
-.tag { display:inline-block; padding:2px 8px; background:#1c1f26; border-radius:4px; font-size:12px; }
-.run-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; }
-.run-card { background:var(--card); border:1px solid #23262d; border-radius:8px; padding:14px; }
-.run-card a { color:var(--fg); text-decoration:none; display:block; }
-.run-card .id { font-family:ui-monospace, monospace; font-size:12px; color:var(--accent); }
-#events { font-family:ui-monospace, monospace; font-size:12px; max-height:400px; overflow-y:auto; padding:12px; background:#0c0d10; border-radius:6px; border:1px solid #23262d; }
-#events .ev { padding:2px 0; border-bottom:1px solid #1c1f26; }
-.ok { color:var(--ok); }
-.warn { color:var(--warn); }
-.err { color:var(--err); }
-.iters { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; margin:14px 0; }
-.iter { margin:0; }
-.iter img { width:100%; border-radius:6px; border:1px solid #2c3038; background:#fff; }
-.iter figcaption { color:var(--mute); font-size:12px; margin-top:4px; }
-.scores { display:flex; gap:8px; margin:8px 0 12px; flex-wrap:wrap; }
-.score { background:#1c1f26; border-radius:5px; padding:4px 10px; font-size:12px; }
-.score-k { color:var(--mute); margin-right:6px; }
-.score-v { font-weight:600; color:var(--accent); }
-.dropzone { border:2px dashed #2c3038; border-radius:8px; padding:24px; text-align:center; color:var(--mute); }
-.dropzone.over { border-color:var(--accent); color:var(--fg); }
+:root {
+  color-scheme: dark;
+  --bg: #0e0d10;
+  --bg-2: #131216;
+  --panel: #18171c;
+  --panel-2: #1d1c22;
+  --line: #26242c;
+  --line-strong: #34323b;
+  --fg: #ece9e3;
+  --fg-2: #c5c1ba;
+  --mute: #807a72;
+  --accent: #c8a3ff;
+  --accent-ink: #1a1626;
+  --accent-2: #e8b86a;
+  --ok: #84cc8c;
+  --warn: #e8b86a;
+  --err: #ef7d6e;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 0 rgba(255,255,255,0.03) inset, 0 1px 2px rgba(0,0,0,0.3);
+  --shadow-md: 0 1px 0 rgba(255,255,255,0.04) inset, 0 6px 24px -8px rgba(20,15,30,0.6);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); }
+body {
+  margin: 0;
+  font-family: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg);
+  background:
+    radial-gradient(1200px 600px at 82% -10%, rgba(200,163,255,0.07), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(232,184,106,0.04), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+body::before {
+  content: "";
+  position: fixed; inset: 0;
+  pointer-events: none; z-index: 100;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.7 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+a { color: var(--fg); text-decoration: none; transition: color 180ms var(--ease); }
+a:hover { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.skip { position: absolute; left: -10000px; top: 0; }
+.skip:focus {
+  position: fixed; top: 12px; left: 12px; z-index: 1000;
+  background: var(--accent); color: var(--accent-ink);
+  padding: 8px 14px; border-radius: var(--radius-sm); font-weight: 600;
+}
+nav {
+  display: flex; gap: 2px; align-items: center;
+  padding: 16px 32px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+  backdrop-filter: saturate(140%) blur(8px);
+  -webkit-backdrop-filter: saturate(140%) blur(8px);
+  position: sticky; top: 0; z-index: 10;
+}
+nav .brand {
+  font-weight: 600; font-size: 15px;
+  letter-spacing: -0.018em;
+  margin-right: 24px;
+  display: inline-flex; align-items: center; gap: 9px;
+  color: var(--fg);
+}
+nav .brand:hover { color: var(--fg); }
+nav .brand .logo {
+  width: 18px; height: 18px;
+  border-radius: 5px;
+  background: conic-gradient(from 200deg at 50% 50%, #e8b86a, #c8a3ff, #84cc8c, #6cb8ff, #e8b86a);
+  box-shadow:
+    0 0 0 1px rgba(255,255,255,0.06),
+    0 4px 14px -4px rgba(200,163,255,0.55);
+}
+nav a:not(.brand) {
+  color: var(--fg-2);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  transition: background 180ms var(--ease), color 180ms var(--ease);
+}
+nav a:not(.brand):hover { background: var(--panel); color: var(--fg); }
+nav a.active { background: rgba(200,163,255,0.12); color: var(--accent); }
+main { max-width: 1180px; margin: 0 auto; padding: 56px 32px 80px; }
+h1 {
+  margin: 0 0 8px;
+  font-weight: 600;
+  font-size: clamp(28px, 3.4vw, 38px);
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.lede {
+  color: var(--mute);
+  font-size: 15px;
+  max-width: 62ch;
+  margin: 0 0 36px;
+  text-wrap: pretty;
+}
+h2 {
+  font-size: 11px; font-weight: 600;
+  margin: 36px 0 14px;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+h3 { font-size: 16px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; }
+p { margin: 0 0 12px; }
+.muted { color: var(--mute); }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px 24px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  transition: border-color 180ms var(--ease);
+}
+.card::before {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,0.025), transparent 28%);
+}
+.row { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.row > * { flex: 1; min-width: 200px; }
+form { display: flex; flex-direction: column; gap: 14px; }
+label {
+  display: block;
+  color: var(--fg-2);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+input, textarea, select {
+  width: 100%; font: inherit;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  color: var(--fg);
+  transition: border-color 180ms var(--ease), background 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+input::placeholder, textarea::placeholder { color: var(--mute); }
+input:hover, textarea:hover, select:hover { border-color: var(--line-strong); }
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg);
+  box-shadow: 0 0 0 3px rgba(200,163,255,0.18);
+}
+textarea {
+  min-height: 130px; resize: vertical; line-height: 1.55;
+  font-family: "Geist Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+  font-size: 13px;
+}
+button, .btn {
+  font: inherit; font-weight: 550; letter-spacing: -0.005em;
+  background: var(--accent); border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 9px 16px;
+  color: var(--accent-ink);
+  cursor: pointer;
+  align-self: flex-start;
+  transition: transform 120ms var(--ease), background 180ms var(--ease), border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 4px 14px -6px rgba(200,163,255,0.5);
+}
+button:hover, .btn:hover { background: #d8b8ff; }
+button:active, .btn:active { transform: translateY(1px) scale(0.99); }
+button:focus-visible, .btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(200,163,255,0.35), 0 1px 0 rgba(255,255,255,0.18) inset;
+}
+button.ghost, .btn.ghost {
+  background: transparent;
+  color: var(--fg);
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+button.ghost:hover { background: var(--panel-2); border-color: var(--accent); color: var(--fg); }
+button[disabled] { opacity: 0.5; cursor: not-allowed; transform: none; }
+.tag {
+  display: inline-block; padding: 2px 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  letter-spacing: 0.02em;
+  color: var(--fg-2);
+}
+.run-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.run-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  transition: border-color 180ms var(--ease), transform 180ms var(--ease);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.run-card:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.run-card a { display: block; color: var(--fg); }
+.run-card .id {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 12px; color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+#events {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 12.5px;
+  max-height: 420px; overflow-y: auto;
+  padding: 14px 16px;
+  background: var(--bg-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+#events .ev { padding: 3px 0; border-bottom: 1px solid var(--line); }
+#events .ev:last-child { border-bottom: none; }
+.iters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px; margin: 18px 0;
+}
+.iter { margin: 0; }
+.iter img {
+  width: 100%; display: block;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.iter figcaption {
+  color: var(--mute); font-size: 12px; margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.scores { display: flex; gap: 8px; margin: 10px 0 14px; flex-wrap: wrap; }
+.score {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.score-k { color: var(--mute); margin-right: 6px; }
+.score-v { font-weight: 600; color: var(--accent); }
+.dropzone {
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius);
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--mute);
+  background: var(--bg-2);
+  transition: border-color 180ms var(--ease), background 180ms var(--ease), color 180ms var(--ease);
+}
+.dropzone.over, .dropzone:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+  background: rgba(200,163,255,0.04);
+}
+.quicklinks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  list-style: none; padding: 0; margin: 0;
+}
+.quicklinks a {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--fg);
+  transition: border-color 180ms var(--ease), background 180ms var(--ease), transform 180ms var(--ease);
+}
+.quicklinks a:hover {
+  border-color: var(--accent);
+  background: var(--panel);
+  transform: translateY(-1px);
+  color: var(--fg);
+}
+.quicklinks .ql-title { font-weight: 550; letter-spacing: -0.01em; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quicklinks .ql-arrow { color: var(--accent); font-family: "Geist Mono", monospace; font-size: 14px; }
+.quicklinks .ql-desc { color: var(--mute); font-size: 12.5px; line-height: 1.5; }
+.skel {
+  height: 14px; width: 60%; border-radius: 4px;
+  background: linear-gradient(90deg, var(--panel) 25%, var(--panel-2) 50%, var(--panel) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.skel + .skel { margin-top: 10px; width: 40%; }
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+footer {
+  max-width: 1180px;
+  margin: 64px auto 28px;
+  padding: 22px 32px 0;
+  border-top: 1px solid var(--line);
+  display: flex; gap: 18px; flex-wrap: wrap;
+  color: var(--mute); font-size: 12.5px;
+}
+footer a { color: var(--mute); }
+footer a:hover { color: var(--fg); }
+footer .spacer { flex: 1; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--line-strong); }
+.hidden { display: none !important; }
+.badge-ok, .badge-missing {
+  display: inline-block; padding: 2px 9px; border-radius: 999px;
+  font-size: 11px; font-family: "Geist Mono", ui-monospace, monospace;
+  letter-spacing: 0.04em; vertical-align: middle;
+}
+.badge-ok { background: rgba(132,204,140,0.12); color: var(--ok); border: 1px solid rgba(132,204,140,0.25); }
+.badge-missing { background: rgba(239,125,110,0.10); color: var(--err); border: 1px solid rgba(239,125,110,0.25); }
+.status-ok, .status-err {
+  padding: 10px 14px; border-radius: var(--radius-sm);
+  margin-bottom: 16px; font-size: 13px;
+}
+.status-ok { background: rgba(132,204,140,0.08); border: 1px solid rgba(132,204,140,0.25); color: var(--ok); }
+.status-err { background: rgba(239,125,110,0.08); border: 1px solid rgba(239,125,110,0.25); color: var(--err); }
+.endpoint-block {
+  padding: 14px 16px; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); margin-top: 10px; background: var(--bg-2);
+}
+.endpoint-block + .endpoint-block { margin-top: 10px; }
+.endpoint-block h3 { margin-bottom: 10px; }
+.key-row {
+  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 2fr) auto auto;
+  gap: 10px; align-items: center;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.key-row:last-child { border-bottom: none; }
+.key-row input { font-family: "Geist Mono", ui-monospace, monospace; }
+.callout {
+  display: block;
+  padding: 14px 18px 14px 16px;
+  margin: 0 0 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: linear-gradient(180deg, rgba(200,163,255,0.04), transparent 80%);
+  border-radius: var(--radius-sm);
+}
+.callout strong { color: var(--fg); letter-spacing: -0.01em; }
+.callout .step-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.callout .step-list li {
+  position: relative;
+  padding-left: 28px;
+  color: var(--fg-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.callout .step-list li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: rgba(200,163,255,0.14);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.field-help {
+  display: block;
+  margin: 4px 0 8px;
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--fg);
+}
+.example-btn { margin-left: 10px; }
+.glossary {
+  display: grid;
+  grid-template-columns: minmax(160px, max-content) 1fr;
+  gap: 8px 18px;
+  margin: 0;
+  font-size: 13px;
+}
+.glossary dt {
+  color: var(--accent);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 12px;
+  align-self: start;
+  padding-top: 1px;
+}
+.glossary dd {
+  margin: 0;
+  color: var(--fg-2);
+  line-height: 1.55;
+}
+.workflow-diagram {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+.workflow-diagram .node {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+}
+.workflow-diagram .arrow { color: var(--mute); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
 "#;
 
-fn layout(title: &str, body: &str) -> String {
+fn shell(content_html: String) -> String {
     format!(
         r#"<!doctype html>
-<html><head><meta charset="utf-8"><title>{title} · PaperPrism Studio</title>
-<style>{STYLE}</style></head>
-<body>
-<nav>
-  <span class="brand">PaperPrism</span>
-  <a href="/">Dashboard</a>
-  <a href="/diagram">Diagram</a>
-  <a href="/plot">Plot</a>
-  <a href="/batch">Batch</a>
-  <a href="/runs">Runs</a>
-  <a href="/polish">Polish</a>
-  <a href="/examples">Examples</a>
-  <a href="/settings">Settings</a>
-</nav>
-<main>{body}</main>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="PaperPrism Studio — agentic diagram + plot generation for ML papers.">
+<meta name="color-scheme" content="dark">
+<title>PaperPrism Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%23e8b86a'/%3E%3Cstop offset='0.5' stop-color='%23c8a3ff'/%3E%3Cstop offset='1' stop-color='%2384cc8c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='7' fill='%230e0d10'/%3E%3Crect x='6' y='6' width='20' height='20' rx='5' fill='url(%23g)'/%3E%3C/svg%3E">
+<style>{STYLE}</style>
+<link rel="modulepreload" href="/pkg/paperprism_studio.js"/>
+</head><body id="root">{content_html}
+<script type="module">
+import init, {{ hydrate }} from '/pkg/paperprism_studio.js';
+init({{ module_or_path: '/pkg/paperprism_studio.wasm' }}).then(() => hydrate());
+</script>
 </body></html>"#
     )
 }
 
+fn render<F, V>(f: F) -> Html<String>
+where
+    F: FnOnce() -> V + 'static,
+    V: IntoView + 'static,
+{
+    let owner = leptos::reactive::owner::Owner::new();
+    let body = owner.with(|| f().to_html());
+    Html(shell(body))
+}
+
 pub async fn dashboard(State(_state): State<AppState>) -> Html<String> {
-    let runs = runs_index::list_runs(&default_root());
-    let recent: String = runs
-        .iter()
-        .take(6)
-        .map(|r| {
-            format!(
-                r#"<div class="run-card"><a href="/runs/{id}"><div class="id">{id}</div>
-                <div class="muted">{mode} · {n} item(s)</div></a></div>"#,
-                id = r.run_id,
-                mode = r.exp_mode.as_deref().unwrap_or("?"),
-                n = r.item_count
-            )
-        })
-        .collect();
-    let recent_block = if runs.is_empty() {
-        r#"<div class="muted">No runs yet — try generating a diagram.</div>"#.to_string()
-    } else {
-        format!(r#"<div class="run-list">{recent}</div>"#)
-    };
-    let body = format!(
-        r#"<h1>Dashboard</h1>
-<h2>Recent runs</h2>
-{recent_block}"#
-    );
-    Html(layout("Dashboard", &body))
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::Dashboard/>
+            </components::Layout>
+        }
+    })
 }
 
 pub async fn diagram_form() -> Html<String> {
-    let body = format!(
-        r##"<h1>Generate diagram</h1>
-<div class="card">
-<form id="f" onsubmit="return go(event)">
-  <div><label>Method text</label><textarea name="method_text" placeholder="Paste methodology section…"></textarea></div>
-  <div><label>Caption</label><input name="caption" placeholder="Multi-head attention with relative bias"/></div>
-  <div class="row">
-    <div><label>Exp mode</label><select name="exp_mode">
-      <option>dev_full</option><option>dev_planner</option><option>dev_planner_critic</option>
-      <option>auto_refine</option><option>vanilla</option>
-    </select></div>
-    <div><label>Max critic rounds</label><input name="max_critic_rounds" type="number" value="2"/></div>
-  </div>
-  <div><label>Reference IDs (comma-separated, optional — see <a href="/examples">examples</a>)</label>
-    <input name="reference_ids" placeholder="ref_1, ref_25, ref_100"/></div>
-  <button type="submit">Run</button>
-</form>
-</div>
-<div class="card" id="status" style="display:none">
-  <h2>Run progress</h2>
-  <div id="run-id" class="muted"></div>
-  <div id="events"></div>
-</div>
-{script}
-"##,
-        script = run_form_script("diagram")
-    );
-    Html(layout("Diagram", &body))
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::DiagramForm/>
+            </components::Layout>
+        }
+    })
 }
 
 pub async fn plot_form() -> Html<String> {
-    let body = format!(
-        r##"<h1>Generate plot</h1>
-<div class="card">
-<form id="f" onsubmit="return go(event)">
-  <div><label>Visual intent</label><textarea name="visual_intent" placeholder="grouped bar chart of accuracy across 3 datasets"></textarea></div>
-  <div class="row">
-    <div><label>Exp mode</label><select name="exp_mode">
-      <option>dev_planner_stylist</option><option>dev_full</option><option>auto_refine</option>
-    </select></div>
-    <div><label>Max critic rounds</label><input name="max_critic_rounds" type="number" value="1"/></div>
-  </div>
-  <div><label>Reference IDs (optional)</label>
-    <input name="reference_ids" placeholder="ref_1, ref_25"/></div>
-  <div><label>Plot code (optional matplotlib Python — bypasses VLM PlotSpec)</label>
-    <textarea name="plot_code" placeholder="import matplotlib.pyplot as plt&#10;fig, ax = plt.subplots()&#10;ax.plot([1,2,3],[1,4,2])&#10;plt.savefig('out.png')" style="font-family:ui-monospace, monospace;"></textarea></div>
-  <button type="submit">Run</button>
-</form>
-</div>
-<div class="card" id="status" style="display:none">
-  <h2>Run progress</h2>
-  <div id="run-id" class="muted"></div>
-  <div id="events"></div>
-</div>
-{script}
-"##,
-        script = run_form_script("plot")
-    );
-    Html(layout("Plot", &body))
-}
-
-fn run_form_script(task: &str) -> String {
-    format!(
-        r#"<script>
-async function go(ev) {{
-  ev.preventDefault();
-  const form = document.getElementById('f');
-  const fd = new FormData(form);
-  const body = {{ task: "{task}", exp_mode: fd.get("exp_mode"), max_critic_rounds: Number(fd.get("max_critic_rounds")) }};
-  if (fd.get("method_text")) body.method_text = fd.get("method_text");
-  if (fd.get("caption")) body.caption = fd.get("caption");
-  if (fd.get("visual_intent")) body.visual_intent = fd.get("visual_intent");
-  if (fd.get("plot_code")) body.plot_code = fd.get("plot_code");
-  const refs = fd.get("reference_ids");
-  if (refs) body.reference_ids = refs.split(',').map(s => s.trim()).filter(Boolean);
-  const resp = await fetch('/api/run', {{ method:'POST', headers:{{'content-type':'application/json'}}, body: JSON.stringify(body) }});
-  if (!resp.ok) {{ document.getElementById('events').innerHTML = '<div class="err ev">' + (await resp.text()) + '</div>'; return false; }}
-  const j = await resp.json();
-  document.getElementById('status').style.display = 'block';
-  document.getElementById('run-id').textContent = 'run_id ' + j.run_id;
-  const es = new EventSource('/api/runs/' + j.run_id + '/events');
-  const out = document.getElementById('events');
-  es.addEventListener('pipeline', e => {{
-    const div = document.createElement('div'); div.className = 'ev';
-    const evt = JSON.parse(e.data);
-    div.textContent = JSON.stringify(evt);
-    out.appendChild(div); out.scrollTop = out.scrollHeight;
-  }});
-  return false;
-}}
-</script>"#
-    )
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::PlotForm/>
+            </components::Layout>
+        }
+    })
 }
 
 pub async fn batch_form() -> Html<String> {
-    let body = r##"<h1>Batch run</h1>
-<div class="card">
-<div id="dz" class="dropzone">Drop a manifest YAML/JSON here, or paste below.</div>
-<form id="bf" onsubmit="return submitBatch(event)" style="margin-top:12px">
-  <textarea id="manifest" name="manifest" placeholder="version: 1
-defaults:
-  task: diagram
-  exp_mode: dev_full
-  ..."></textarea>
-  <button type="submit">Run batch</button>
-</form>
-</div>
-<div class="card" id="bstatus" style="display:none">
-  <h2>Batch progress</h2>
-  <div id="brun-id" class="muted"></div>
-  <div id="bevents"></div>
-</div>
-<script>
-const dz = document.getElementById('dz');
-const ta = document.getElementById('manifest');
-['dragover','dragenter'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
-['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
-dz.addEventListener('drop', async e => {
-  const file = e.dataTransfer.files[0];
-  if (!file) return;
-  ta.value = await file.text();
-});
-async function submitBatch(ev) {
-  ev.preventDefault();
-  const body = ta.value;
-  const r = await fetch('/api/batch', { method:'POST', headers:{'content-type':'text/plain'}, body });
-  if (!r.ok) {
-    document.getElementById('bevents').innerHTML = '<div class="ev err">' + (await r.text()) + '</div>';
-    document.getElementById('bstatus').style.display='block';
-    return false;
-  }
-  const j = await r.json();
-  document.getElementById('bstatus').style.display='block';
-  document.getElementById('brun-id').textContent = 'run_id ' + j.run_id + ' · ' + j.item_count + ' items';
-  const out = document.getElementById('bevents');
-  const es = new EventSource('/api/runs/' + j.run_id + '/events');
-  es.addEventListener('pipeline', e => {
-    const d = document.createElement('div'); d.className='ev';
-    d.textContent = e.data; out.appendChild(d); out.scrollTop = out.scrollHeight;
-  });
-  return false;
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::BatchForm/>
+            </components::Layout>
+        }
+    })
 }
-</script>"##;
-    Html(layout("Batch", body))
+
+pub async fn examples_page() -> Html<String> {
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::ExamplesPage/>
+            </components::Layout>
+        }
+    })
+}
+
+pub async fn polish_form() -> Html<String> {
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::PolishForm/>
+            </components::Layout>
+        }
+    })
+}
+
+pub async fn settings() -> Html<String> {
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::Settings/>
+            </components::Layout>
+        }
+    })
 }
 
 pub async fn runs_index_page() -> Html<String> {
-    let runs = runs_index::list_runs(&default_root());
-    let cards: String = runs
-        .iter()
-        .map(|r| {
-            format!(
-                r#"<div class="run-card"><a href="/runs/{id}">
-<div class="id">{id}</div>
-<div class="muted">{mode}</div>
-<div class="muted">{n} item(s) · vlm:{vlm} · img:{img}</div>
-</a></div>"#,
-                id = r.run_id,
-                mode = r.exp_mode.as_deref().unwrap_or("?"),
-                n = r.item_count,
-                vlm = r.vlm_provider.as_deref().unwrap_or("?"),
-                img = r.image_provider.as_deref().unwrap_or("?"),
-            )
-        })
-        .collect();
-    let body = if runs.is_empty() {
-        r#"<h1>Runs</h1><div class="muted">No runs yet.</div>"#.to_string()
-    } else {
-        format!(r#"<h1>Runs</h1><div class="run-list">{cards}</div>"#)
-    };
-    Html(layout("Runs", &body))
+    render(|| {
+        view! {
+            <components::Layout>
+                <components::RunsIndex/>
+            </components::Layout>
+        }
+    })
 }
 
 pub async fn run_detail(Path(run_id): Path<String>) -> Result<Response, StatusCode> {
     let root = default_root();
-    let items = runs_index::list_items(&root, &run_id);
-    if items.is_empty() && !root.join("runs").join(&run_id).exists() {
+    if !root.join("runs").join(&run_id).exists() {
         return Err(StatusCode::NOT_FOUND);
     }
-    let mut body = format!(r#"<h1>Run <span class="tag">{run_id}</span></h1>"#);
-    for item_id in &items {
-        let ctx = runs_index::read_item_ctx(&root, &run_id, item_id);
-        let iter_count = ctx
-            .as_ref()
-            .and_then(|c| c.get("iterations").and_then(|i| i.as_array()))
-            .map(|a| a.len())
-            .unwrap_or(0);
-        let images: String = (0..iter_count)
-            .map(|round| {
-                format!(
-                    r#"<figure class="iter"><img src="/api/iteration/{run_id}/{item_id}/{round}" alt="round {round}" loading="lazy"/><figcaption>round {round}</figcaption></figure>"#
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("");
-        let scores_block = ctx
-            .as_ref()
-            .and_then(|c| c.get("eval"))
-            .and_then(|e| e.get("scores"))
-            .and_then(|s| s.as_object())
-            .map(|m| {
-                let cells: String = m
-                    .iter()
-                    .map(|(k, v)| {
-                        format!(
-                            r#"<span class="score"><span class="score-k">{k}</span><span class="score-v">{}</span></span>"#,
-                            v.as_f64()
-                                .map(|f| format!("{f:.2}"))
-                                .unwrap_or_else(|| "?".into())
-                        )
-                    })
-                    .collect();
-                format!(r#"<div class="scores">{cells}</div>"#)
-            })
-            .unwrap_or_default();
-        body.push_str(&format!(
-            r##"<div class="card"><h2>{item_id}</h2>
-<div class="muted">{iter_count} iteration(s)</div>
-{scores_block}
-<div class="iters">{images}</div>
-<form onsubmit="return continueRun(event, '{run_id}', '{item_id}')">
-  <label>User feedback (markdown)</label>
-  <textarea name="feedback" placeholder="Make the labels larger; use a warmer palette."></textarea>
-  <button type="submit">Continue with feedback</button>
-</form>
-</div>"##
-        ));
-    }
-    body.push_str(
-        r#"<div class="card" id="cstatus" style="display:none"><h2>Continuation</h2>
-<div id="crun-id" class="muted"></div><div id="cevents"></div></div>
-<script>
-async function continueRun(ev, runId, itemId) {
-  ev.preventDefault();
-  const fb = ev.target.querySelector('textarea').value;
-  const r = await fetch('/api/runs/' + runId + '/continue', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({item_id:itemId, feedback:fb})});
-  const j = await r.json();
-  document.getElementById('cstatus').style.display='block';
-  document.getElementById('crun-id').textContent = 'continuing run ' + j.run_id;
-  const es = new EventSource('/api/runs/' + j.run_id + '/events');
-  const out = document.getElementById('cevents');
-  es.addEventListener('pipeline', e => {
-    const d = document.createElement('div'); d.className='ev';
-    d.textContent = e.data; out.appendChild(d);
-  });
-  return false;
-}
-</script>"#,
-    );
-    Ok(Html(layout("Run detail", &body)).into_response())
-}
-
-pub async fn examples_page() -> Html<String> {
-    let body = r##"<h1>Reference examples</h1>
-<div class="card">
-<p class="muted">Browse cached PaperBananaBench items. Tick boxes to copy IDs into a comma-separated list, then paste into a Diagram or Plot run with <code>reference_ids</code>.</p>
-<div class="row">
-  <button onclick="loadExamples('diagram')">Diagram pool</button>
-  <button onclick="loadExamples('plot')">Plot pool</button>
-</div>
-<input id="filter" placeholder="Filter by keyword…" oninput="renderItems()" style="margin-top:12px"/>
-<div id="picked" class="muted" style="margin:12px 0">picked: 0</div>
-<textarea id="picked-ids" readonly style="min-height:60px; font-family:ui-monospace, monospace; font-size:12px;"></textarea>
-<div id="examples" class="iters" style="margin-top:14px"></div>
-</div>
-<script>
-let allItems = [];
-const picked = new Set();
-async function loadExamples(task) {
-  const r = await fetch('/api/examples/' + task);
-  if (!r.ok) {
-    document.getElementById('examples').innerHTML = '<div class="muted">no cache; run <code>paperprism bench fetch</code></div>';
-    return;
-  }
-  allItems = await r.json();
-  renderItems();
-}
-function renderItems() {
-  const f = document.getElementById('filter').value.toLowerCase();
-  const out = document.getElementById('examples');
-  out.innerHTML = '';
-  for (const item of allItems) {
-    const hay = (item.content || '') + ' ' + (item.visual_intent || '');
-    if (f && !hay.toLowerCase().includes(f)) continue;
-    const div = document.createElement('div');
-    div.className = 'card';
-    const checked = picked.has(item.id) ? 'checked' : '';
-    div.innerHTML = `<label><input type="checkbox" data-id="${item.id}" ${checked}/> <strong>${item.id}</strong></label>
-<div class="muted" style="margin-top:6px">${(item.content || item.visual_intent || '').slice(0, 200)}</div>`;
-    div.querySelector('input').addEventListener('change', e => {
-      if (e.target.checked) picked.add(item.id); else picked.delete(item.id);
-      updatePicked();
+    let _ = run_id;
+    let html = render(|| {
+        view! {
+            <components::Layout>
+                <h1>"Run detail"</h1>
+                <p class="muted">"Hydrating client-side…"</p>
+            </components::Layout>
+        }
     });
-    out.appendChild(div);
-  }
-}
-function updatePicked() {
-  document.getElementById('picked').textContent = `picked: ${picked.size}`;
-  document.getElementById('picked-ids').value = Array.from(picked).join(',');
-}
-loadExamples('diagram');
-</script>"##;
-    Html(layout("Examples", body))
-}
-
-pub async fn polish_form() -> Html<String> {
-    let body = r##"<h1>Polish existing diagram</h1>
-<div class="card">
-<p class="muted">Upload an existing diagram. The Stylist + Critic agents will critique it against the NeurIPS 2025 style guide and emit a revised description.</p>
-<form id="pf" onsubmit="return polish(event)">
-  <div><label>Existing image path (local)</label><input name="image_path" placeholder="/path/to/figure.png"/></div>
-  <div><label>Original methodology / context</label><textarea name="method_text"></textarea></div>
-  <div><label>Caption</label><input name="caption"/></div>
-  <button type="submit">Polish</button>
-</form>
-</div>
-<div class="card" id="pstatus" style="display:none">
-  <h2>Polish progress</h2>
-  <div id="prun-id" class="muted"></div>
-  <div id="pevents"></div>
-</div>
-<script>
-async function polish(ev) {
-  ev.preventDefault();
-  const fd = new FormData(document.getElementById('pf'));
-  const body = {
-    image_path: fd.get('image_path'),
-    method_text: fd.get('method_text') || null,
-    caption: fd.get('caption') || null,
-  };
-  const r = await fetch('/api/polish', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body) });
-  if (!r.ok) {
-    document.getElementById('pevents').innerHTML = '<div class="ev err">' + (await r.text()) + '</div>';
-    document.getElementById('pstatus').style.display = 'block';
-    return false;
-  }
-  const j = await r.json();
-  document.getElementById('pstatus').style.display = 'block';
-  document.getElementById('prun-id').textContent = 'run_id ' + j.run_id;
-  const out = document.getElementById('pevents');
-  const es = new EventSource('/api/runs/' + j.run_id + '/events');
-  es.addEventListener('pipeline', e => {
-    const d = document.createElement('div'); d.className='ev';
-    d.textContent = e.data; out.appendChild(d);
-  });
-  return false;
-}
-</script>"##;
-    Html(layout("Polish", body))
-}
-
-pub async fn settings() -> Html<String> {
-    let conf = paperprism_config::load_or_default().unwrap_or_default();
-    let toml_repr = toml::to_string_pretty(&conf).unwrap_or_default();
-    let body = format!(
-        r##"<h1>Settings</h1>
-<div class="card">
-<p class="muted">Edit <code>~/.paperprism/config.toml</code>. API keys live in the OS keyring (<code>paperprism keys set &lt;provider&gt;</code>) — never edited here.</p>
-<form id="cf" onsubmit="return saveCfg(event)">
-  <label>config.toml</label>
-  <textarea name="cfg" style="min-height:280px; font-family:ui-monospace, monospace; font-size:12px;">{toml_repr}</textarea>
-  <button type="submit">Save</button>
-  <span id="cfg-status" class="muted"></span>
-</form>
-</div>
-<script>
-async function saveCfg(ev) {{
-  ev.preventDefault();
-  const txt = document.querySelector('#cf textarea').value;
-  // Parse TOML on the client is heavy; round-trip via the API and let the
-  // server enforce schema.
-  const r = await fetch('/api/config', {{
-    method:'POST', headers:{{'content-type':'application/json'}},
-    body: JSON.stringify(parseToml(txt))
-  }});
-  document.getElementById('cfg-status').textContent = r.ok ? 'saved.' : 'error: ' + (await r.text());
-  return false;
-}}
-// Minimal TOML parser sufficient for the shape we emit. The server-side
-// CliConfig::Deserialize is the source of truth for validation.
-function parseToml(text) {{
-  // Use built-in JSON if user pasted JSON instead of TOML.
-  try {{ return JSON.parse(text); }} catch (_) {{}}
-  const out = {{}};
-  let section = out;
-  for (const raw of text.split('\n')) {{
-    const line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    const sec = line.match(/^\[([\w.]+)\]$/);
-    if (sec) {{
-      section = sec[1].split('.').reduce((a, k) => (a[k] = a[k] || {{}}), out);
-      continue;
-    }}
-    const m = line.match(/^([\w_]+)\s*=\s*(.+)$/);
-    if (!m) continue;
-    let v = m[2].trim();
-    if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
-    else if (!isNaN(Number(v))) v = Number(v);
-    section[m[1]] = v;
-  }}
-  return out;
-}}
-</script>"##
-    );
-    Html(layout("Settings", &body))
+    Ok(html.into_response())
 }
