@@ -293,11 +293,11 @@ pub fn Settings() -> impl IntoView {
     let (shimmy_url, set_shimmy_url) = signal::<String>("http://localhost:11435".into());
     let (vertex_project, set_vertex_project) = signal::<String>(String::new());
     let (vertex_location, set_vertex_location) = signal::<String>("us-central1".into());
-    let (mflux_bin, set_mflux_bin) = signal::<String>("mflux-generate".into());
-    let (mflux_steps, set_mflux_steps) = signal::<u32>(4);
+    let mflux = RwSignal::<paperprism_core::MfluxOptions>::new(Default::default());
 
     let (keys, set_keys) = signal::<Vec<(String, bool)>>(vec![]);
     let (status, set_status) = signal::<Option<(bool, String)>>(None);
+    let system = RwSignal::<Option<crate::dto::SystemInfo>>::new(None);
     let (raw_config, set_raw_config) = signal::<serde_json::Value>(serde_json::json!({}));
     let (key_inputs, set_key_inputs) =
         signal::<std::collections::HashMap<String, String>>(std::collections::HashMap::new());
@@ -320,8 +320,7 @@ pub fn Settings() -> impl IntoView {
                         set_shimmy_url,
                         set_vertex_project,
                         set_vertex_location,
-                        set_mflux_bin,
-                        set_mflux_steps,
+                        mflux,
                     );
                     set_raw_config.set(cfg);
                 }
@@ -329,6 +328,11 @@ pub fn Settings() -> impl IntoView {
                     crate::web_fetch::get_json::<Vec<crate::dto::KeyEntry>>("/api/keys").await
                 {
                     set_keys.set(ks.into_iter().map(|k| (k.provider, k.present)).collect());
+                }
+                if let Ok(sys) =
+                    crate::web_fetch::get_json::<crate::dto::SystemInfo>("/api/system").await
+                {
+                    system.set(Some(sys));
                 }
             });
         });
@@ -354,8 +358,7 @@ pub fn Settings() -> impl IntoView {
                 &shimmy_url.get_untracked(),
                 &vertex_project.get_untracked(),
                 &vertex_location.get_untracked(),
-                &mflux_bin.get_untracked(),
-                mflux_steps.get_untracked(),
+                &mflux.get_untracked(),
             );
             wasm_bindgen_futures::spawn_local(async move {
                 match crate::web_fetch::send_json::<_, serde_json::Value>(
@@ -374,14 +377,7 @@ pub fn Settings() -> impl IntoView {
             });
         }
         let _ = (raw_config, vlm_provider, vlm_model, img_provider, img_model);
-        let _ = (
-            ollama_url,
-            shimmy_url,
-            vertex_project,
-            vertex_location,
-            mflux_bin,
-            mflux_steps,
-        );
+        let _ = (ollama_url, shimmy_url, vertex_project, vertex_location, mflux);
         let _ = (set_status, set_raw_config);
     };
 
@@ -400,17 +396,20 @@ pub fn Settings() -> impl IntoView {
                     <label for="vlm_provider">"VLM provider"</label>
                     <select id="vlm_provider"
                         on:change=move |ev| set_vlm_provider.set(event_target_value(&ev))
-                        prop:value=vlm_provider
+                        prop:value=move || vlm_provider.get()
                     >
-                        <ProviderOptions selected=vlm_provider role="vlm"/>
+                        {render_provider_options(vlm_provider, Role::Vlm, system)}
                     </select>
                 </div>
                 <div>
                     <label for="vlm_model">"VLM model"</label>
-                    <input id="vlm_model" type="text"
+                    <input id="vlm_model" type="text" list="vlm_model_list"
                         on:input=move |ev| set_vlm_model.set(event_target_value(&ev))
                         prop:value=vlm_model
                     />
+                    <datalist id="vlm_model_list">
+                        {move || render_model_datalist(vlm_provider.get(), system)}
+                    </datalist>
                 </div>
             </div>
             <div class="row">
@@ -418,19 +417,24 @@ pub fn Settings() -> impl IntoView {
                     <label for="img_provider">"Image-gen provider"</label>
                     <select id="img_provider"
                         on:change=move |ev| set_img_provider.set(event_target_value(&ev))
-                        prop:value=img_provider
+                        prop:value=move || img_provider.get()
                     >
-                        <ProviderOptions selected=img_provider role="image"/>
+                        {render_provider_options(img_provider, Role::Image, system)}
                     </select>
                 </div>
-                <div>
+                <div class:hidden=move || img_provider.get() == "mflux">
                     <label for="img_model">"Image model"</label>
-                    <input id="img_model" type="text"
+                    <input id="img_model" type="text" list="img_model_list"
                         on:input=move |ev| set_img_model.set(event_target_value(&ev))
                         prop:value=img_model
                     />
+                    <datalist id="img_model_list">
+                        {move || render_model_datalist(img_provider.get(), system)}
+                    </datalist>
                 </div>
             </div>
+            {move || render_install_hint(vlm_provider.get(), system)}
+            {move || render_install_hint(img_provider.get(), system)}
         </div>
 
         <h2>"Endpoints"</h2>
@@ -482,28 +486,7 @@ pub fn Settings() -> impl IntoView {
                 </div>
             </div>
 
-            <div class="endpoint-block"
-                class:hidden=move || img_provider.get() != "mflux"
-            >
-                <h3>"MFlux"</h3>
-                <p class="muted">"Apple Silicon only. Local image generation via the mflux-generate binary."</p>
-                <div class="row">
-                    <div>
-                        <label for="mflux_bin">"Binary path"</label>
-                        <input id="mflux_bin" type="text"
-                            on:input=move |ev| set_mflux_bin.set(event_target_value(&ev))
-                            prop:value=mflux_bin
-                        />
-                    </div>
-                    <div>
-                        <label for="mflux_steps">"Inference steps"</label>
-                        <input id="mflux_steps" type="number" min="1" max="50"
-                            on:input=move |ev| set_mflux_steps.set(event_target_value(&ev).parse().unwrap_or(4))
-                            prop:value=move || mflux_steps.get().to_string()
-                        />
-                    </div>
-                </div>
-            </div>
+            {render_mflux_block(mflux, img_provider, system)}
 
             <button on:click=on_save style="margin-top:14px">"Save config"</button>
         </div>
@@ -557,27 +540,440 @@ pub fn Settings() -> impl IntoView {
     }
 }
 
-#[component]
-fn ProviderOptions(
-    selected: ReadSignal<String>,
-    #[prop(into)] role: String,
+#[derive(Clone, Copy)]
+enum Role {
+    Vlm,
+    Image,
+}
+
+/// Populate a `<datalist>` of installed model ids for ollama / shimmy from
+/// the system probe. Returns empty for providers we don't enumerate.
+fn render_model_datalist(
+    provider: String,
+    system: RwSignal<Option<crate::dto::SystemInfo>>,
 ) -> impl IntoView {
-    let role = role.clone();
+    let probe = system
+        .get()
+        .as_ref()
+        .and_then(|s| s.providers.iter().find(|p| p.provider == provider).cloned());
+    let models: Vec<String> = match probe {
+        Some(p) if matches!(p.provider.as_str(), "ollama" | "shimmy") => p.models,
+        _ => Vec::new(),
+    };
+    models
+        .into_iter()
+        .map(|m| view! { <option value=m></option> })
+        .collect_view()
+}
+
+/// Render an inline help banner for the active provider when it isn't
+/// available, or when there's an install hint worth surfacing.
+fn render_install_hint(
+    provider: String,
+    system: RwSignal<Option<crate::dto::SystemInfo>>,
+) -> impl IntoView {
+    let probe = system
+        .get()
+        .as_ref()
+        .and_then(|s| s.providers.iter().find(|p| p.provider == provider).cloned());
+    let Some(p) = probe else {
+        return view! { <span></span> }.into_any();
+    };
+    if p.available && p.models.len() > 0 && matches!(p.provider.as_str(), "ollama" | "shimmy") {
+        let count = p.models.len();
+        return view! {
+            <p class="muted" style="margin-top:8px">
+                {format!("✓ {provider} reachable — {count} model(s) available.")}
+            </p>
+        }
+        .into_any();
+    }
+    if !p.available {
+        return view! {
+            <div class="status-err" style="margin-top:10px">
+                <strong>{format!("{provider} not available")}</strong>
+                {p.reason.map(|r| view! { <div>{r}</div> })}
+                {p.install_hint.map(|h| view! { <div class="muted" style="margin-top:6px">{h}</div> })}
+            </div>
+        }
+        .into_any();
+    }
+    view! { <span></span> }.into_any()
+}
+
+/// Render the MFlux endpoint block: variant `<select>` + per-variant
+/// conditional fields driven by `MfluxVariant::caps()`. Hidden as a whole
+/// when image-gen isn't MFlux.
+fn render_mflux_block(
+    mflux: RwSignal<paperprism_core::MfluxOptions>,
+    img_provider: ReadSignal<String>,
+    system: RwSignal<Option<crate::dto::SystemInfo>>,
+) -> impl IntoView {
+    use paperprism_core::MfluxVariant;
+
+    // Set of mflux variant slugs whose binary is on PATH (from system probe).
+    let installed_variants = move || -> std::collections::HashSet<String> {
+        system
+            .get()
+            .as_ref()
+            .and_then(|s| s.providers.iter().find(|p| p.provider == "mflux"))
+            .map(|p| p.models.iter().cloned().collect())
+            .unwrap_or_default()
+    };
+
+    let current_variant = move || {
+        mflux
+            .get()
+            .variant
+            .as_deref()
+            .and_then(|s| s.parse::<MfluxVariant>().ok())
+            .unwrap_or_default()
+    };
+    let caps = move || current_variant().caps();
+
+    // Helpers that bind <input> to a single MfluxOptions field.
+    let set_str_field = |get_field: fn(&paperprism_core::MfluxOptions) -> String,
+                         set_field: fn(&mut paperprism_core::MfluxOptions, String)| {
+        let _ = (get_field, set_field);
+    };
+    let _ = set_str_field;
+
     view! {
-        {PROVIDERS.iter().map(|(name, label)| {
+        <div class="endpoint-block"
+            class:hidden=move || img_provider.get() != "mflux"
+        >
+            <h3>"MFlux"</h3>
+            <p class="muted">
+                "Apple Silicon only. Each variant ships its own console_script — install with "
+                <code class="tag">"pip install mflux"</code>" and ensure the binaries are on PATH "
+                "(or set a binary directory below)."
+            </p>
+
+            <div class="row">
+                <div>
+                    <label for="mflux_variant">"Variant"</label>
+                    <select id="mflux_variant"
+                        on:change=move |ev| {
+                            let s = event_target_value(&ev);
+                            mflux.update(|m| {
+                                m.variant = Some(s.clone());
+                                // Reset variant-specific fields whose caps drop to false.
+                                let new_v: MfluxVariant = s.parse().unwrap_or_default();
+                                let c = new_v.caps();
+                                if !c.takes_negative_prompt { m.negative_prompt = None; }
+                                if !c.takes_lora { m.lora_paths.clear(); m.lora_scales.clear(); }
+                                if !c.takes_resolution { m.resolution = None; }
+                                if !c.takes_softness { m.softness = None; }
+                                if !c.takes_low_ram { m.low_ram = None; }
+                                if !c.takes_mlx_cache_limit { m.mlx_cache_limit_gb = None; }
+                                if !c.takes_prompt_file { m.prompt_file = None; }
+                                if !c.takes_metadata { m.metadata = None; }
+                                if !c.takes_mask { m.mask_path = None; }
+                                if !c.takes_dimensions { m.width = None; m.height = None; }
+                                if !c.takes_steps { m.steps = None; }
+                                if !c.takes_guidance { m.guidance = None; }
+                                if !c.takes_quantize { m.quantize = None; }
+                            });
+                        }
+                        prop:value=move || mflux.get().variant.unwrap_or_else(|| MfluxVariant::default().slug().into())
+                    >
+                        {MfluxVariant::ALL.iter().copied().map(|v| {
+                            let slug = v.slug();
+                            let label = v.label();
+                            let size = v.caps().approx_size_gb;
+                            let is_sel = move || {
+                                mflux.get().variant.as_deref().unwrap_or("flux1") == slug
+                            };
+                            let dyn_disabled = move || {
+                                let inst = installed_variants();
+                                !inst.is_empty() && !inst.contains(slug)
+                            };
+                            let dyn_label = move || {
+                                let inst = installed_variants();
+                                let installed = inst.is_empty() || inst.contains(slug);
+                                let suffix = if installed { "" } else { " — not installed" };
+                                match size {
+                                    Some(gb) => format!("{label} (~{gb} GB){suffix}"),
+                                    None => format!("{label}{suffix}"),
+                                }
+                            };
+                            view! { <option value=slug selected=is_sel disabled=dyn_disabled>{dyn_label}</option> }
+                        }).collect_view()}
+                    </select>
+                </div>
+                <div>
+                    <label for="mflux_bin_dir">"Binary directory (optional)"</label>
+                    <input id="mflux_bin_dir" type="text"
+                        placeholder="leave blank to use PATH"
+                        on:input=move |ev| {
+                            let v = event_target_value(&ev);
+                            mflux.update(|m| m.bin_dir = if v.is_empty() { None } else { Some(v) });
+                        }
+                        prop:value=move || mflux.get().bin_dir.unwrap_or_default()
+                    />
+                </div>
+            </div>
+
+            <p class="muted" style="margin:10px 0 4px">
+                "Resolved binary: "<code class="tag">{move || {
+                    let opts = mflux.get();
+                    let v = current_variant();
+                    let bin = v.caps().binary;
+                    match opts.bin_dir.as_deref() {
+                        Some(d) if !d.is_empty() => format!("{d}/{bin}"),
+                        _ => bin.to_string(),
+                    }
+                }}</code>
+            </p>
+
+            // Sampling block — steps / guidance / quantize / negative-prompt
+            <div class:hidden=move || {
+                let c = caps();
+                !(c.takes_steps || c.takes_guidance || c.takes_quantize || c.takes_negative_prompt)
+            }>
+                <div class="row" style="margin-top:10px">
+                    <div class:hidden=move || !caps().takes_steps>
+                        <label for="mflux_steps">{move || format!("Steps (default {})", caps().default_steps.unwrap_or(0))}</label>
+                        <input id="mflux_steps" type="number" min="1" max="200"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.steps = v.parse().ok());
+                            }
+                            prop:value=move || mflux.get().steps.map(|s| s.to_string()).unwrap_or_default()
+                        />
+                    </div>
+                    <div class:hidden=move || !caps().takes_guidance>
+                        <label for="mflux_guidance">{move || format!("Guidance (default {:?})", caps().default_guidance)}</label>
+                        <input id="mflux_guidance" type="number" step="0.1"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.guidance = v.parse().ok());
+                            }
+                            prop:value=move || mflux.get().guidance.map(|g| g.to_string()).unwrap_or_default()
+                        />
+                    </div>
+                    <div class:hidden=move || !caps().takes_quantize>
+                        <label for="mflux_quantize">"Quantize (4 or 8)"</label>
+                        <input id="mflux_quantize" type="number" min="2" max="8"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.quantize = v.parse().ok());
+                            }
+                            prop:value=move || mflux.get().quantize.map(|q| q.to_string()).unwrap_or_default()
+                        />
+                    </div>
+                </div>
+                <div class:hidden=move || !caps().takes_negative_prompt>
+                    <label for="mflux_neg">"Negative prompt"</label>
+                    <input id="mflux_neg" type="text"
+                        on:input=move |ev| {
+                            let v = event_target_value(&ev);
+                            mflux.update(|m| m.negative_prompt = if v.is_empty() { None } else { Some(v) });
+                        }
+                        prop:value=move || mflux.get().negative_prompt.unwrap_or_default()
+                    />
+                </div>
+            </div>
+
+            // Dimensions block
+            <div class:hidden=move || !caps().takes_dimensions>
+                <div class="row" style="margin-top:10px">
+                    <div>
+                        <label for="mflux_width">"Width"</label>
+                        <input id="mflux_width" type="number" min="64" max="4096"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.width = v.parse().ok());
+                            }
+                            prop:value=move || mflux.get().width.map(|w| w.to_string()).unwrap_or_default()
+                        />
+                    </div>
+                    <div>
+                        <label for="mflux_height">"Height"</label>
+                        <input id="mflux_height" type="number" min="64" max="4096"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.height = v.parse().ok());
+                            }
+                            prop:value=move || mflux.get().height.map(|h| h.to_string()).unwrap_or_default()
+                        />
+                    </div>
+                </div>
+            </div>
+
+            // LoRA block — single textarea, "path scale" per line
+            <div class:hidden=move || !caps().takes_lora>
+                <label for="mflux_lora">"LoRA adapters (one per line: path scale)"</label>
+                <textarea id="mflux_lora" rows="3" placeholder="path/to/adapter.safetensors 0.5"
+                    on:input=move |ev| {
+                        let v = event_target_value(&ev);
+                        let mut paths = Vec::new();
+                        let mut scales = Vec::new();
+                        for line in v.lines() {
+                            let line = line.trim();
+                            if line.is_empty() { continue; }
+                            let mut it = line.split_whitespace();
+                            if let Some(p) = it.next() {
+                                paths.push(p.to_string());
+                                let s = it.next().and_then(|x| x.parse::<f32>().ok()).unwrap_or(0.5);
+                                scales.push(s);
+                            }
+                        }
+                        mflux.update(|m| { m.lora_paths = paths; m.lora_scales = scales; });
+                    }
+                    prop:value=move || {
+                        let m = mflux.get();
+                        let mut s = String::new();
+                        for (i, p) in m.lora_paths.iter().enumerate() {
+                            if i > 0 { s.push('\n'); }
+                            s.push_str(p);
+                            if let Some(scale) = m.lora_scales.get(i) {
+                                s.push(' ');
+                                s.push_str(&scale.to_string());
+                            }
+                        }
+                        s
+                    }
+                ></textarea>
+            </div>
+
+            // Upscale-specific block (seedvr2)
+            <div class:hidden=move || !caps().takes_resolution>
+                <div class="row" style="margin-top:10px">
+                    <div>
+                        <label for="mflux_res">"Resolution (e.g. 2x or 1080)"</label>
+                        <input id="mflux_res" type="text"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.resolution = if v.is_empty() { None } else { Some(v) });
+                            }
+                            prop:value=move || mflux.get().resolution.unwrap_or_default()
+                        />
+                    </div>
+                    <div class:hidden=move || !caps().takes_softness>
+                        <label for="mflux_softness">"Softness (0.0–1.0)"</label>
+                        <input id="mflux_softness" type="number" step="0.1" min="0" max="1"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.softness = v.parse().ok());
+                            }
+                            prop:value=move || mflux.get().softness.map(|s| s.to_string()).unwrap_or_default()
+                        />
+                    </div>
+                    <div class:hidden=move || !caps().takes_mlx_cache_limit>
+                        <label for="mflux_cache">"MLX cache limit (GB)"</label>
+                        <input id="mflux_cache" type="number" min="1"
+                            on:input=move |ev| {
+                                let v = event_target_value(&ev);
+                                mflux.update(|m| m.mlx_cache_limit_gb = v.parse().ok());
+                            }
+                            prop:value=move || mflux.get().mlx_cache_limit_gb.map(|c| c.to_string()).unwrap_or_default()
+                        />
+                    </div>
+                </div>
+                <label class:hidden=move || !caps().takes_low_ram style="margin-top:10px;display:flex;align-items:center;gap:8px">
+                    <input type="checkbox"
+                        on:change=move |ev| {
+                            let checked = event_target_checked(&ev);
+                            mflux.update(|m| m.low_ram = if checked { Some(true) } else { None });
+                        }
+                        prop:checked=move || mflux.get().low_ram.unwrap_or(false)
+                        style="width:auto"
+                    />
+                    "Low-RAM mode"
+                </label>
+            </div>
+
+            // FIBO-specific block (prompt-file + metadata)
+            <div class:hidden=move || !(caps().takes_prompt_file || caps().takes_metadata)>
+                <div class:hidden=move || !caps().takes_prompt_file style="margin-top:10px">
+                    <label for="mflux_pfile">"Prompt file (JSON)"</label>
+                    <input id="mflux_pfile" type="text"
+                        on:input=move |ev| {
+                            let v = event_target_value(&ev);
+                            mflux.update(|m| m.prompt_file = if v.is_empty() { None } else { Some(v) });
+                        }
+                        prop:value=move || mflux.get().prompt_file.unwrap_or_default()
+                    />
+                </div>
+                <label class:hidden=move || !caps().takes_metadata style="margin-top:10px;display:flex;align-items:center;gap:8px">
+                    <input type="checkbox"
+                        on:change=move |ev| {
+                            let checked = event_target_checked(&ev);
+                            mflux.update(|m| m.metadata = if checked { Some(true) } else { None });
+                        }
+                        prop:checked=move || mflux.get().metadata.unwrap_or(false)
+                        style="width:auto"
+                    />
+                    "Save metadata.json alongside output"
+                </label>
+            </div>
+
+            // Edit-mask path (fibo-edit)
+            <div class:hidden=move || !caps().takes_mask style="margin-top:10px">
+                <label for="mflux_mask">"Mask image path (localized edit)"</label>
+                <input id="mflux_mask" type="text"
+                    on:input=move |ev| {
+                        let v = event_target_value(&ev);
+                        mflux.update(|m| m.mask_path = if v.is_empty() { None } else { Some(v) });
+                    }
+                    prop:value=move || mflux.get().mask_path.unwrap_or_default()
+                />
+            </div>
+
+            <div class:hidden=move || !caps().takes_refs style="margin-top:10px">
+                <p class="muted">"This variant takes input image(s). Reference images come from the run, not from settings."</p>
+            </div>
+        </div>
+    }
+}
+
+fn render_provider_options(
+    selected: ReadSignal<String>,
+    role: Role,
+    system: RwSignal<Option<crate::dto::SystemInfo>>,
+) -> impl IntoView {
+    PROVIDERS
+        .iter()
+        .map(|(name, label)| {
             let name_s: &'static str = name;
             let label_s: &'static str = label;
-            let disabled = match role.as_str() {
-                "vlm" => !supports_vlm(name_s),
-                "image" => !supports_image(name_s),
-                _ => false,
+            let role_disabled = match role {
+                Role::Vlm => !supports_vlm(name_s),
+                Role::Image => !supports_image(name_s),
             };
             let is_selected = move || selected.get() == name_s;
+            // Reactive label/disabled based on /api/system availability.
+            let dyn_disabled = move || {
+                role_disabled
+                    || system
+                        .get()
+                        .as_ref()
+                        .and_then(|s| s.providers.iter().find(|p| p.provider == name_s))
+                        .map(|p| !p.available)
+                        .unwrap_or(false)
+            };
+            let dyn_label = move || {
+                if role_disabled {
+                    return label_s.to_string();
+                }
+                match system.get().as_ref().and_then(|s| {
+                    s.providers
+                        .iter()
+                        .find(|p| p.provider == name_s)
+                        .cloned()
+                }) {
+                    Some(p) if !p.available => format!("{label_s} — not available"),
+                    _ => label_s.to_string(),
+                }
+            };
             view! {
-                <option value=name_s disabled=disabled selected=is_selected>{label_s}</option>
+                <option value=name_s disabled=dyn_disabled selected=is_selected>
+                    {dyn_label}
+                </option>
             }
-        }).collect_view()}
-    }
+        })
+        .collect_view()
 }
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
@@ -592,10 +988,9 @@ fn apply_config(
     set_shimmy_url: leptos::prelude::WriteSignal<String>,
     set_vertex_project: leptos::prelude::WriteSignal<String>,
     set_vertex_location: leptos::prelude::WriteSignal<String>,
-    set_mflux_bin: leptos::prelude::WriteSignal<String>,
-    set_mflux_steps: leptos::prelude::WriteSignal<u32>,
+    mflux: leptos::prelude::RwSignal<paperprism_core::MfluxOptions>,
 ) {
-    use leptos::prelude::Set;
+    use leptos::prelude::{Set, Update};
     let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
     if let Some(v) = cfg.pointer("/vlm/provider") { set_vlm_provider.set(s(v)); }
     if let Some(v) = cfg.pointer("/vlm/model") { set_vlm_model.set(s(v)); }
@@ -605,9 +1000,10 @@ fn apply_config(
     if let Some(v) = cfg.pointer("/providers/shimmy/base_url") { set_shimmy_url.set(s(v)); }
     if let Some(v) = cfg.pointer("/providers/gemini_vertex/project") { set_vertex_project.set(s(v)); }
     if let Some(v) = cfg.pointer("/providers/gemini_vertex/location") { set_vertex_location.set(s(v)); }
-    if let Some(v) = cfg.pointer("/providers/mflux/bin") { set_mflux_bin.set(s(v)); }
-    if let Some(v) = cfg.pointer("/providers/mflux/steps").and_then(|x| x.as_u64()) {
-        set_mflux_steps.set(v as u32);
+    if let Some(m) = cfg.pointer("/providers/mflux") {
+        if let Ok(opts) = serde_json::from_value::<paperprism_core::MfluxOptions>(m.clone()) {
+            mflux.update(|m| *m = opts);
+        }
     }
 }
 
@@ -623,8 +1019,7 @@ fn patch_config(
     shimmy_url: &str,
     vertex_project: &str,
     vertex_location: &str,
-    mflux_bin: &str,
-    mflux_steps: u32,
+    mflux_opts: &paperprism_core::MfluxOptions,
 ) {
     use serde_json::{Value, json};
     let obj = payload.as_object_mut().expect("object");
@@ -632,9 +1027,19 @@ fn patch_config(
         "vlm".into(),
         json!({ "provider": vlm_provider, "model": vlm_model }),
     );
+    // For mflux, the variant slug *is* the model — auto-substitute so the
+    // user doesn't need to keep two fields in sync.
+    let effective_img_model = if img_provider == "mflux" {
+        mflux_opts
+            .variant
+            .clone()
+            .unwrap_or_else(|| "flux1".to_string())
+    } else {
+        img_model.to_string()
+    };
     obj.insert(
         "image_gen".into(),
-        json!({ "provider": img_provider, "model": img_model }),
+        json!({ "provider": img_provider, "model": effective_img_model }),
     );
     let providers = obj
         .entry("providers")
@@ -653,12 +1058,9 @@ fn patch_config(
         );
     }
     if img_provider == "mflux" {
-        let mut m = serde_json::Map::new();
-        if !mflux_bin.is_empty() {
-            m.insert("bin".into(), json!(mflux_bin));
+        if let Ok(v) = serde_json::to_value(mflux_opts) {
+            providers.insert("mflux".into(), v);
         }
-        m.insert("steps".into(), json!(mflux_steps));
-        providers.insert("mflux".into(), Value::Object(m));
     }
 }
 

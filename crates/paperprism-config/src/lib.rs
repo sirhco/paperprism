@@ -64,12 +64,9 @@ pub struct VertexCfg {
     pub location: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct MfluxCfg {
-    pub bin: Option<String>,
-    pub steps: Option<u32>,
-}
+/// MFlux config TOML shape. Same fields as `paperprism_core::MfluxOptions`,
+/// re-exported so existing consumers keep working.
+pub type MfluxCfg = paperprism_core::MfluxOptions;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlotCfg {
@@ -275,14 +272,8 @@ pub fn build_image_gen_from(
         ProviderId::Fake => Arc::new(FakeImageGenProvider),
         ProviderId::GeminiDirect => Arc::new(GeminiDirectProvider::new(need_secret(provider)?)),
         ProviderId::Mflux => {
-            let mflux = cfg.providers.mflux.as_ref();
-            let bin = mflux.and_then(|m| m.bin.clone()).unwrap_or_else(|| "mflux-generate".into());
-            let steps = mflux.and_then(|m| m.steps);
-            let mut p = MfluxProvider::new(bin);
-            if let Some(s) = steps {
-                p = p.with_steps(s);
-            }
-            Arc::new(p)
+            let mflux = cfg.providers.mflux.clone().unwrap_or_default();
+            Arc::new(MfluxProvider::from_cfg(&mflux))
         }
         ProviderId::GeminiVertex => {
             anyhow::bail!("gemini_vertex requires async init; not yet wired");

@@ -137,6 +137,67 @@ async fn keys_set_keyless_provider_400() {
 }
 
 #[tokio::test]
+async fn system_info_reports_arch_and_providers() {
+    let addr = spawn_server().await;
+    let resp = reqwest::get(format!("http://{addr}/api/system")).await.unwrap();
+    assert!(resp.status().is_success());
+    let v: serde_json::Value = resp.json().await.unwrap();
+    assert!(v["os"].is_string());
+    assert!(v["arch"].is_string());
+    assert!(v["is_apple_silicon"].is_boolean());
+    let providers = v["providers"].as_array().expect("providers array");
+    let names: Vec<&str> = providers
+        .iter()
+        .map(|p| p["provider"].as_str().unwrap())
+        .collect();
+    for expected in &[
+        "fake",
+        "ollama",
+        "shimmy",
+        "mflux",
+        "gemini_direct",
+        "gemini_vertex",
+        "openai",
+        "anthropic",
+        "openrouter",
+    ] {
+        assert!(names.contains(expected), "missing provider {expected}");
+    }
+    let mflux = providers
+        .iter()
+        .find(|p| p["provider"] == "mflux")
+        .unwrap();
+    if !v["is_apple_silicon"].as_bool().unwrap() {
+        assert_eq!(mflux["available"], false);
+        assert!(mflux["reason"].as_str().unwrap_or("").contains("Apple Silicon"));
+    }
+}
+
+#[tokio::test]
+async fn mflux_variants_catalog_returns_seventeen() {
+    let addr = spawn_server().await;
+    let resp = reqwest::get(format!("http://{addr}/api/mflux/variants"))
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+    let v: serde_json::Value = resp.json().await.unwrap();
+    let arr = v.as_array().expect("array");
+    assert_eq!(arr.len(), 17);
+    let slugs: Vec<&str> = arr.iter().map(|e| e["slug"].as_str().unwrap()).collect();
+    assert!(slugs.contains(&"flux1"));
+    assert!(slugs.contains(&"z-image-turbo"));
+    assert!(slugs.contains(&"flux2-klein-4b"));
+    assert!(slugs.contains(&"depth-pro"));
+    let flux2 = arr
+        .iter()
+        .find(|e| e["slug"] == "flux2-klein-4b")
+        .unwrap();
+    assert_eq!(flux2["takes_negative_prompt"], false);
+    assert_eq!(flux2["binary"], "mflux-generate-flux2");
+    assert_eq!(flux2["model_arg"], "flux2-klein-4b");
+}
+
+#[tokio::test]
 async fn config_rejects_mflux_as_vlm() {
     let addr = spawn_server().await;
     let payload = serde_json::json!({

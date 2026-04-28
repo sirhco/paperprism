@@ -17,6 +17,8 @@ pub mod runner;
 #[cfg(feature = "ssr")]
 pub mod runs_index;
 #[cfg(feature = "ssr")]
+pub mod system_probe;
+#[cfg(feature = "ssr")]
 pub mod ui;
 
 #[cfg(feature = "hydrate")]
@@ -75,6 +77,8 @@ mod ssr_bindings {
                 "/api/keys/{provider}",
                 post(api::keys_set).delete(api::keys_unset),
             )
+            .route("/api/mflux/variants", get(api::mflux_variants))
+            .route("/api/system", get(api::system_info))
             .route("/api/runs", get(api::list_runs))
             .route("/api/runs/{run_id}", get(api::get_run))
             .route("/api/runs/{run_id}/events", get(api::stream_events))

@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::Stream;
-use paperprism_core::{Manifest, ProviderId};
+use paperprism_core::{Manifest, MfluxVariant, ProviderId};
 use paperprism_persist::default_root;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
@@ -187,6 +187,20 @@ pub async fn keys_set(
     }
     paperprism_config::set_secret(p, key).map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+pub async fn system_info() -> Result<Json<crate::dto::SystemInfo>, ApiError> {
+    let cfg = paperprism_config::load_or_default()
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(crate::system_probe::probe(&cfg).await))
+}
+
+pub async fn mflux_variants() -> Json<Vec<crate::dto::MfluxVariantSpec>> {
+    let xs = MfluxVariant::ALL
+        .iter()
+        .map(|v| crate::dto::MfluxVariantSpec::from_variant(*v))
+        .collect();
+    Json(xs)
 }
 
 pub async fn keys_unset(
