@@ -1,0 +1,11 @@
+[package]
+name = "paperprism-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+paperprism-core = { workspace = true }
+async-trait     = { workspace = true }
+tokio           = { workspace = true }
+tracing         = { workspace = true }

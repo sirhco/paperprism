@@ -1,0 +1,19 @@
+[package]
+name = "paperprism-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+paperprism-core      = { workspace = true }
+paperprism-providers = { workspace = true }
+paperprism-agents    = { workspace = true }
+async-trait          = { workspace = true }
+chrono               = { workspace = true }
+futures              = { workspace = true }
+tokio                = { workspace = true }
+tracing              = { workspace = true }
+
+[dev-dependencies]
+tokio       = { workspace = true, features = ["macros", "rt-multi-thread"] }
+async-trait = { workspace = true }

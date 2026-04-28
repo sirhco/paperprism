@@ -1,0 +1,20 @@
+[package]
+name = "paperprism-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "paperprism"
+path = "src/main.rs"
+
+[dependencies]
+paperprism-core      = { workspace = true }
+paperprism-providers = { workspace = true }
+paperprism-pipeline  = { workspace = true }
+paperprism-persist   = { workspace = true }
+anyhow               = { workspace = true }
+clap                 = { workspace = true }
+tokio                = { workspace = true }
+tracing              = { workspace = true }
+tracing-subscriber   = { workspace = true }

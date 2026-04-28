@@ -1,0 +1,75 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/paperprism-core",
+    "crates/paperprism-providers",
+    "crates/paperprism-agents",
+    "crates/paperprism-pipeline",
+    "crates/paperprism-plot",
+    "crates/paperprism-pdf",
+    "crates/paperprism-persist",
+    "crates/paperprism-cli",
+    "crates/paperprism-mcp",
+    "crates/paperprism-studio",
+    "crates/paperprism-skill",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+authors = ["Chris Olson <chrisolson22@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/chrisolson/paperprism"
+homepage = "https://github.com/chrisolson/paperprism"
+
+[workspace.dependencies]
+# Internal
+paperprism-core      = { path = "crates/paperprism-core" }
+paperprism-providers = { path = "crates/paperprism-providers" }
+paperprism-agents    = { path = "crates/paperprism-agents" }
+paperprism-pipeline  = { path = "crates/paperprism-pipeline" }
+paperprism-plot      = { path = "crates/paperprism-plot" }
+paperprism-pdf       = { path = "crates/paperprism-pdf" }
+paperprism-persist   = { path = "crates/paperprism-persist" }
+
+# Async + utility
+tokio        = { version = "1.40", features = ["macros", "rt-multi-thread", "fs", "process", "io-util", "sync", "time"] }
+async-trait  = "0.1"
+futures      = "0.3"
+bytes        = "1.7"
+mime         = "0.3"
+
+# Serde
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+serde_yaml  = "0.9"
+toml        = "0.8"
+
+# Errors / logging
+thiserror    = "1"
+anyhow       = "1"
+tracing      = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# IDs / time
+ulid     = { version = "1", features = ["serde"] }
+chrono   = { version = "0.4", features = ["serde"] }
+
+# CLI
+clap     = { version = "4", features = ["derive", "env"] }
+
+# HTTP
+reqwest  = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+
+# Validation
+garde    = { version = "0.20", features = ["derive"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.dev]
+opt-level = 0
+debug = 1
