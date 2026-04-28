@@ -1,0 +1,15 @@
+VERIFICATION
+
+The package's binaries are downloaded from the GitHub release artifacts of
+https://github.com/chrisolson/paperprism, which are built reproducibly via
+.github/workflows/release.yml on tag push.
+
+To verify:
+1. Download the source zip from the release page:
+   https://github.com/chrisolson/paperprism/releases
+2. Compute sha256:
+   Get-FileHash paperprism-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+3. Compare against the checksum in chocolateyinstall.ps1.
+
+The published checksum in chocolateyinstall.ps1 ($checksum64) must match the
+value emitted by the GitHub Actions release job (paperprism-*.sha256).

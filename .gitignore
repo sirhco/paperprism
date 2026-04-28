@@ -31,3 +31,6 @@ target
 .env
 .env.local
 runs/
+
+# Local release builds
+dist/

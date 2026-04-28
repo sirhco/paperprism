@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>paperprism</id>
+    <version>0.1.0</version>
+    <packageSourceUrl>https://github.com/chrisolson/paperprism</packageSourceUrl>
+    <owners>chrisolson</owners>
+    <title>PaperPrism</title>
+    <authors>Chris Olson</authors>
+    <projectUrl>https://github.com/chrisolson/paperprism</projectUrl>
+    <iconUrl>https://raw.githubusercontent.com/chrisolson/paperprism/main/assets/logo.png</iconUrl>
+    <copyright>Chris Olson</copyright>
+    <licenseUrl>https://github.com/chrisolson/paperprism/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/chrisolson/paperprism</projectSourceUrl>
+    <docsUrl>https://github.com/chrisolson/paperprism/blob/main/README.md</docsUrl>
+    <bugTrackerUrl>https://github.com/chrisolson/paperprism/issues</bugTrackerUrl>
+    <tags>paperprism academic diagram plot llm mcp rust</tags>
+    <summary>Multi-agent academic figure generator</summary>
+    <description><![CDATA[
+PaperPrism generates publication-quality academic diagrams and statistical plots from text descriptions.
+
+Features:
+- Two-phase multi-agent pipeline (Optimizer, Retriever, Planner, Stylist, Visualizer, Critic)
+- Local-first model providers (Ollama VLM, plotters renderer)
+- Cloud providers: Gemini Direct/Vertex, OpenAI, Anthropic, OpenRouter
+- Studio web UI on http://127.0.0.1:8721
+- MCP stdio server for IDE integration
+
+Three binaries installed:
+- paperprism (CLI)
+- paperprism-studio (web UI)
+- paperprism-mcp (MCP stdio server)
+    ]]></description>
+    <releaseNotes>https://github.com/chrisolson/paperprism/releases</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

@@ -1,0 +1,142 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (e.g. v0.1.0)"
+        required: true
+        type: string
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            archive: tar.gz
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            archive: tar.gz
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            codesign: true
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            codesign: true
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+            ext: .exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install zigbuild (linux musl cross)
+        if: contains(matrix.target, 'linux-musl')
+        run: |
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+
+      - name: Build
+        shell: bash
+        run: |
+          if [[ "${{ matrix.target }}" == *"linux-musl"* ]]; then
+            cargo zigbuild --release --target ${{ matrix.target }} \
+              -p paperprism-cli -p paperprism-mcp -p paperprism-studio
+          else
+            cargo build --release --target ${{ matrix.target }} \
+              -p paperprism-cli -p paperprism-mcp -p paperprism-studio
+          fi
+
+      - name: Codesign (macOS, ad-hoc)
+        if: matrix.codesign == true
+        shell: bash
+        run: |
+          for bin in paperprism paperprism-mcp paperprism-studio; do
+            codesign --sign - --force --options runtime \
+              "target/${{ matrix.target }}/release/$bin"
+          done
+
+      - name: Stage artifacts
+        shell: bash
+        env:
+          EXT: ${{ matrix.ext }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          stage="paperprism-${TARGET}"
+          mkdir -p "$stage"
+          for bin in paperprism paperprism-mcp paperprism-studio; do
+            cp "target/${TARGET}/release/${bin}${EXT:-}" "$stage/"
+          done
+          cp README.md LICENSE "$stage/"
+          if [[ "${{ matrix.archive }}" == "zip" ]]; then
+            7z a -tzip "${stage}.zip" "$stage"
+          else
+            tar -czf "${stage}.tar.gz" "$stage"
+          fi
+
+      - name: Compute checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="paperprism-${{ matrix.target }}.${{ matrix.archive }}"
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          else
+            shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paperprism-${{ matrix.target }}
+          path: |
+            paperprism-${{ matrix.target }}.${{ matrix.archive }}
+            paperprism-${{ matrix.target }}.${{ matrix.archive }}.sha256
+
+  release:
+    name: github release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name || inputs.tag }}
+          name: ${{ github.ref_name || inputs.tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            dist/paperprism-*.tar.gz
+            dist/paperprism-*.zip
+            dist/paperprism-*.sha256

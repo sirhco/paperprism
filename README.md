@@ -3,10 +3,79 @@
 Multi-agent framework for generating publication-quality academic diagrams and
 statistical plots from text descriptions. Rust port of
 [PaperBanana](https://github.com/dwzhu-pku/PaperBanana) with local-first model
-providers, a Leptos web UI, and an MCP server for IDE integration.
+providers, a web UI, and an MCP server for IDE integration.
 
-> Status: pre-0.1.0. M0 scaffold in progress. See
-> `~/.claude/plans/i-would-like-to-zazzy-platypus.md` for the full plan.
+## Install
+
+### macOS / Linux (Homebrew)
+
+```sh
+brew tap chrisolson/paperprism
+brew install paperprism
+```
+
+### Windows (Chocolatey)
+
+```powershell
+choco install paperprism
+```
+
+### From source (any platform)
+
+```sh
+cargo install --path crates/paperprism-cli
+cargo install --path crates/paperprism-mcp
+cargo install --path crates/paperprism-studio
+```
+
+### Pre-built binary
+
+Grab a tarball/zip for your platform from
+[Releases](https://github.com/chrisolson/paperprism/releases) and put the
+three binaries (`paperprism`, `paperprism-mcp`, `paperprism-studio`) on your
+`PATH`.
+
+## Quick start
+
+```sh
+paperprism init                     # writes ~/.paperprism/config.toml
+paperprism run --caption "..."      # single figure
+paperprism batch manifest.yaml      # many figures concurrently
+paperprism-studio --port 8721       # web UI at http://127.0.0.1:8721
+```
+
+### MCP integration (Claude Code, Cursor, Zed)
+
+Add to your MCP client config:
+
+```json
+{ "mcpServers": { "paperprism": { "command": "paperprism-mcp" } } }
+```
+
+Six tools become available: `generate_diagram`, `generate_plot`,
+`evaluate_diagram`, `batch_generate`, `get_run`, `continue_run`.
+
+### Claude Code skills
+
+Skill markdown files in `skills/` define `/generate-diagram`,
+`/generate-plot`, `/evaluate-diagram`. Drop them into your skills directory.
+
+## Providers
+
+| Provider | VLM | ImageGen | Notes |
+|---|---|---|---|
+| Ollama (local) | yes | — | Default. `ollama serve` on :11434. |
+| Plotters (local) | — | yes (plots) | Pure-Rust, no Python dep. |
+| mflux (local, MLX) | — | yes (diagrams) | Apple Silicon only. `pip install mflux`. |
+| Gemini Direct | yes | yes | API key via `paperprism keys set google`. |
+| Gemini Vertex | yes | yes | ADC auth, opt-in feature flag. |
+| OpenAI | yes | yes | `keys set openai`. |
+| Anthropic | yes | — | `keys set anthropic`. |
+| OpenRouter | yes | — | `keys set openrouter`. |
+| Shimmy (local, Rust) | yes | — | OpenAI-compat HTTP. |
+
+API keys are stored in the OS keyring (Keychain / Credential Manager /
+Secret Service), never in plain files.
 
 ## Crates
 
@@ -17,20 +86,37 @@ providers, a Leptos web UI, and an MCP server for IDE integration.
 | `paperprism-agents` | Optimizer, Retriever, Planner, Stylist, Visualizer, Critic |
 | `paperprism-pipeline` | Orchestrator, two-phase + critic loop, batch runner |
 | `paperprism-plot` | Pure-Rust plot rendering via `plotters` |
-| `paperprism-pdf` | PDF text + figure extraction |
+| `paperprism-pdf` | PDF text extraction |
 | `paperprism-persist` | Run filesystem layout, resume |
 | `paperprism-cli` | `paperprism` binary |
 | `paperprism-mcp` | `paperprism-mcp` stdio MCP server |
-| `paperprism-studio` | Leptos SSR app |
+| `paperprism-studio` | Web UI + Axum API |
 | `paperprism-skill` | Claude Code skill shim |
 
-## Build
+## Development
 
 ```sh
 cargo build --workspace
 cargo test  --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+
+# release build for current host
+scripts/build-release.sh
+
+# explicit target
+scripts/build-release.sh aarch64-apple-darwin
 ```
+
+Cutting a release:
+
+```sh
+git tag v0.1.0 && git push --tags         # CI builds & publishes artifacts
+scripts/update-homebrew-shas.sh v0.1.0    # refresh formula sha256s
+scripts/update-chocolatey-sha.sh v0.1.0   # refresh choco package sha256
+```
+
+Edition 2024, MSRV 1.85.
 
 ## License
 
