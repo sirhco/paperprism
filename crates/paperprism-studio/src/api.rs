@@ -145,6 +145,41 @@ pub async fn config_set(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+pub async fn serve_hydrate_js() -> Result<Response, ApiError> {
+    let path = std::env::var("LEPTOS_SITE_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("target/site"))
+        .join("pkg/paperprism_studio.js");
+    let bytes = tokio::fs::read(&path).await.map_err(|_| {
+        ApiError::NotFound(format!(
+            "{} (run `cargo leptos build` first)",
+            path.display()
+        ))
+    })?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        "application/javascript".parse().unwrap(),
+    );
+    Ok((StatusCode::OK, headers, Body::from(bytes)).into_response())
+}
+
+pub async fn serve_hydrate_wasm() -> Result<Response, ApiError> {
+    let path = std::env::var("LEPTOS_SITE_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("target/site"))
+        .join("pkg/paperprism_studio_bg.wasm");
+    let bytes = tokio::fs::read(&path).await.map_err(|_| {
+        ApiError::NotFound(format!(
+            "{} (run `cargo leptos build` first)",
+            path.display()
+        ))
+    })?;
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, "application/wasm".parse().unwrap());
+    Ok((StatusCode::OK, headers, Body::from(bytes)).into_response())
+}
+
 pub async fn iteration_image(
     Path((run_id, item_id, round)): Path<(String, String, u32)>,
 ) -> Result<Response, ApiError> {

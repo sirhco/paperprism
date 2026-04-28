@@ -31,7 +31,12 @@ async fn diagram_form_renders() {
         .unwrap();
     let body = resp.text().await.unwrap();
     assert!(body.contains("Generate diagram"));
-    assert!(body.contains("EventSource"));
+    // Hydration script wires in EventSource on the client side post-hydrate.
+    assert!(
+        body.contains("paperprism_studio.js") || body.contains("EventSource"),
+        "expected hydration script or EventSource ref, got first 500: {}",
+        &body.chars().take(500).collect::<String>()
+    );
 }
 
 #[tokio::test]
