@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 paperprism-core      = { workspace = true }
 paperprism-providers = { workspace = true }
-paperprism-plot      = { workspace = true }
+paperprism-plot      = { workspace = true, features = ["python"] }
 paperprism-pdf       = { workspace = true }
 paperprism-bench     = { workspace = true }
 async-trait          = { workspace = true }

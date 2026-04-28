@@ -40,7 +40,7 @@ paperprism-bench     = { path = "crates/paperprism-bench" }
 paperprism-persist   = { path = "crates/paperprism-persist" }
 
 # Async + utility
-tokio        = { version = "1.40", features = ["macros", "rt-multi-thread", "fs", "process", "io-util", "sync", "time"] }
+tokio        = { version = "1.40", default-features = false, features = ["macros", "rt-multi-thread", "fs", "process", "io-util", "sync", "time"] }
 async-trait  = "0.1"
 futures      = "0.3"
 bytes        = "1.7"

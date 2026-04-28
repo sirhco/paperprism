@@ -23,6 +23,10 @@ pub struct StartRunRequest {
     pub exp_mode: ExpMode,
     #[serde(default = "default_max_rounds")]
     pub max_critic_rounds: u32,
+    #[serde(default)]
+    pub reference_ids: Vec<String>,
+    #[serde(default)]
+    pub plot_code: Option<String>,
 }
 
 fn default_exp_mode() -> ExpMode {
@@ -46,6 +50,8 @@ pub async fn start_single_run(
         method_text: req.method_text.clone(),
         caption: req.caption.clone(),
         visual_intent: req.visual_intent.clone(),
+        reference_ids: req.reference_ids.clone(),
+        plot_code: req.plot_code.clone(),
         ..Default::default()
     };
     let ctx = RunContext::new(req.task, source, "single");
@@ -181,6 +187,85 @@ pub async fn start_batch(state: AppState, m: Manifest) -> anyhow::Result<BatchRe
     });
 
     Ok(BatchResponse { run_id, item_count })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PolishRequest {
+    pub image_path: String,
+    pub method_text: Option<String>,
+    pub caption: Option<String>,
+}
+
+pub async fn start_polish(state: AppState, req: PolishRequest) -> anyhow::Result<StartRunResponse> {
+    let conf = cfg::load_or_default()?;
+    let img_path = std::path::PathBuf::from(&req.image_path);
+    if !img_path.exists() {
+        anyhow::bail!("image not found: {}", img_path.display());
+    }
+    let source = SourceInputs {
+        method_text: req.method_text,
+        caption: req.caption,
+        existing_image_path: Some(img_path.clone()),
+        ..Default::default()
+    };
+    let mut ctx = RunContext::new(TaskKind::Diagram, source, "polish");
+    // Seed an iteration so Stylist+Critic have an image to look at.
+    ctx.iterations.push(paperprism_core::IterationArtifact {
+        round: 0,
+        description_used: "user-supplied diagram".into(),
+        image_path: Some(img_path),
+        succeeded: true,
+        critic_notes: None,
+        timestamp: chrono::Utc::now(),
+    });
+    let run_id = ctx.run_meta.run_id.clone();
+    let paths = RunPaths::new(default_root(), &run_id);
+    paths.ensure_run_dir()?;
+    write_run_meta(
+        &paths,
+        &RunMetaFile {
+            run_id: run_id.clone(),
+            started_at: Utc::now(),
+            exp_mode: "polish".into(),
+            vlm_provider: conf.vlm.provider.name().into(),
+            vlm_model: conf.vlm.model.clone(),
+            image_provider: conf.image_gen.provider.name().into(),
+            image_model: conf.image_gen.model.clone(),
+        },
+    )?;
+
+    let tx = state.register(&run_id).await;
+    let event_sink = NdjsonEventSink::create(&paths).await?;
+    let inner_sink: Box<dyn paperprism_core::EventSink> = Box::new(event_sink.handle());
+    let mut sink = BroadcastEventSink::new(tx, inner_sink);
+
+    // Reuse DevPlannerCritic with 1 round — Planner emits revised description,
+    // Critic scores. Visualizer is skipped (the existing image is the input).
+    let pipeline =
+        TwoPhasePipelineBuilder::new(cfg::build_vlm(&conf)?, cfg::build_image_gen(&conf)?)
+            .exp_mode(ExpMode::DevPlannerStylist)
+            .max_critic_rounds(0)
+            .vlm_model(conf.vlm.model.clone())
+            .image_model(conf.image_gen.model.clone())
+            .run_dir(paths.run_dir())
+            .build();
+
+    let state_clone = state.clone();
+    let paths_clone = paths.clone();
+    let run_id_clone = run_id.clone();
+    tokio::spawn(async move {
+        match pipeline.run(ctx, &mut sink).await {
+            Ok(c) => {
+                let _ = write_item_ctx(&paths_clone, &c);
+                state_clone.finish(&run_id_clone, true).await;
+            }
+            Err(e) => {
+                tracing::error!("polish failed: {e}");
+                state_clone.finish(&run_id_clone, false).await;
+            }
+        }
+    });
+    Ok(StartRunResponse { run_id })
 }
 
 #[derive(Debug, Clone, Deserialize)]

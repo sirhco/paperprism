@@ -18,16 +18,17 @@ paperprism-providers = { workspace = true }
 paperprism-persist   = { workspace = true }
 paperprism-agents    = { workspace = true }
 paperprism-config    = { workspace = true }
-toml                 = { workspace = true }
+paperprism-bench     = { workspace = true }
 
 anyhow             = { workspace = true }
 async-trait        = { workspace = true }
-clap               = { workspace = true }
 chrono             = { workspace = true }
+clap               = { workspace = true }
 futures            = { workspace = true }
 serde              = { workspace = true }
 serde_json         = { workspace = true }
 serde_yaml         = { workspace = true }
+toml               = { workspace = true }
 tokio              = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "fs", "io-util"] }
 tokio-stream       = { version = "0.1", features = ["sync"] }
 tracing            = { workspace = true }
@@ -37,8 +38,13 @@ ulid               = { workspace = true }
 axum            = { version = "0.8", features = ["macros"] }
 tower            = "0.5"
 tower-http       = { version = "0.6", features = ["fs", "trace", "cors"] }
-# Note: Leptos hydration deferred to M3.5. UI is server-rendered HTML
-# strings for now — keeps single binary, no wasm toolchain needed.
+
+# Server-rendered Leptos pages (for incremental migration). Full hydration
+# (cargo-leptos + wasm32 target + cdylib) is documented in
+# crates/paperprism-studio/HYDRATION.md and tracked separately.
+leptos          = { version = "0.7", features = ["ssr"] }
+leptos_meta     = { version = "0.7", features = ["ssr"] }
+leptos_axum     = "0.7"
 
 [dev-dependencies]
 reqwest = { workspace = true, features = ["stream"] }

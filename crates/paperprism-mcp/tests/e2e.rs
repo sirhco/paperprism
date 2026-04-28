@@ -1,11 +1,7 @@
-use std::sync::Mutex;
-
 use paperprism_mcp::PaperPrismServer;
 use rmcp::ServiceExt;
 use rmcp::model::CallToolRequestParams;
-
-// HOME is process-global, so tests touching it must serialize.
-static ENV_LOCK: Mutex<()> = Mutex::new(());
+use serial_test::serial;
 
 /// Point the MCP server at a per-test HOME and write a fake-provider config
 /// so it doesn't try to reach Ollama in CI.
@@ -42,8 +38,8 @@ backend = "plotters"
 }
 
 #[tokio::test]
+#[serial]
 async fn lists_six_tools_and_calls_generate_diagram() {
-    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     fake_home();
     let server = PaperPrismServer::new();
     let (transport_server, transport_client) = tokio::io::duplex(8192);
@@ -102,8 +98,8 @@ async fn lists_six_tools_and_calls_generate_diagram() {
 }
 
 #[tokio::test]
+#[serial]
 async fn evaluate_diagram_returns_overall_score() {
-    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     fake_home();
     let server = PaperPrismServer::new();
     let (ts, tc) = tokio::io::duplex(8192);

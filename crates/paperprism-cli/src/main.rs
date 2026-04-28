@@ -64,6 +64,15 @@ enum Cmd {
         #[command(subcommand)]
         action: BenchAction,
     },
+    /// Polish an existing diagram against the NeurIPS style guide.
+    Polish {
+        #[arg(long)]
+        image: PathBuf,
+        #[arg(long)]
+        method: Option<PathBuf>,
+        #[arg(long)]
+        caption: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -104,6 +113,11 @@ fn item_to_ctx(item: &ManifestItem, default_task: TaskKind) -> anyhow::Result<Ru
         (None, Some(t)) => Some(t.clone()),
         _ => None,
     };
+    let plot_code = match (&item.plot_code, &item.plot_code_path) {
+        (Some(c), _) => Some(c.clone()),
+        (None, Some(p)) => Some(std::fs::read_to_string(p)?),
+        _ => None,
+    };
     let source = SourceInputs {
         method_text,
         caption: item.caption.clone(),
@@ -111,6 +125,9 @@ fn item_to_ctx(item: &ManifestItem, default_task: TaskKind) -> anyhow::Result<Ru
         csv_path: item.csv_path.clone(),
         data_inline: None,
         pdf_paths: item.pdf_path.clone().into_iter().collect(),
+        reference_ids: item.reference_ids.clone(),
+        plot_code,
+        existing_image_path: None,
     };
     Ok(RunContext::new(task, source, item.id.clone()))
 }
@@ -289,6 +306,61 @@ async fn main() -> anyhow::Result<()> {
             } => prune_runs(&older_than, dry_run)?,
         },
         Cmd::Studio { port } => println!("studio on :{port}: launch via `paperprism-studio`"),
+        Cmd::Polish {
+            image,
+            method,
+            caption,
+        } => {
+            if !image.exists() {
+                anyhow::bail!("image not found: {}", image.display());
+            }
+            let conf = cfg::load_or_default()?;
+            let method_text = match method {
+                Some(p) => Some(std::fs::read_to_string(p)?),
+                None => None,
+            };
+            let mut ctx = RunContext::new(
+                paperprism_core::TaskKind::Diagram,
+                SourceInputs {
+                    method_text,
+                    caption,
+                    existing_image_path: Some(image.clone()),
+                    ..Default::default()
+                },
+                "polish",
+            );
+            ctx.iterations.push(paperprism_core::IterationArtifact {
+                round: 0,
+                description_used: "user-supplied diagram".into(),
+                image_path: Some(image.clone()),
+                succeeded: true,
+                critic_notes: None,
+                timestamp: Utc::now(),
+            });
+            let run_id = ctx.run_meta.run_id.clone();
+            let paths = RunPaths::new(default_root(), &run_id);
+            paths.ensure_run_dir()?;
+
+            let pipeline =
+                TwoPhasePipelineBuilder::new(cfg::build_vlm(&conf)?, cfg::build_image_gen(&conf)?)
+                    .exp_mode(paperprism_core::ExpMode::DevPlannerStylist)
+                    .max_critic_rounds(0)
+                    .vlm_model(conf.vlm.model.clone())
+                    .image_model(conf.image_gen.model.clone())
+                    .run_dir(paths.run_dir())
+                    .build();
+
+            let event_sink = NdjsonEventSink::create(&paths).await?;
+            let mut sink: Box<dyn EventSink> = Box::new(event_sink.handle());
+            let result = pipeline.run(ctx, sink.as_mut()).await?;
+            write_item_ctx(&paths, &result)?;
+
+            println!("polished. run_id={run_id}");
+            if let Some(s) = result.style.as_ref() {
+                println!("\n--- styled description ---\n{}", s.styled_description);
+            }
+            println!("run dir: {}", paths.run_dir().display());
+        }
         Cmd::Bench { action } => match action {
             BenchAction::Fetch => {
                 let root = default_root();

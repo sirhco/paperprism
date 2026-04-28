@@ -103,6 +103,34 @@ pub async fn start_batch(
     Ok(Json(resp))
 }
 
+pub async fn start_polish(
+    State(state): State<AppState>,
+    Json(req): Json<crate::runner::PolishRequest>,
+) -> Result<Json<crate::runner::StartRunResponse>, ApiError> {
+    let resp = crate::runner::start_polish(state, req)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(resp))
+}
+
+pub async fn list_examples(
+    Path(task): Path<String>,
+) -> Result<Json<Vec<paperprism_bench::BenchItem>>, ApiError> {
+    let root = paperprism_persist::default_root();
+    let items = match task.as_str() {
+        "diagram" => paperprism_bench::load_diagram(&root),
+        "plot" => paperprism_bench::load_plot(&root),
+        _ => return Err(ApiError::NotFound(format!("unknown task {task}"))),
+    }
+    .map_err(|e| ApiError::Internal(e.to_string()))?;
+    if items.is_empty() {
+        return Err(ApiError::NotFound(
+            "no cached items; run `paperprism bench fetch`".into(),
+        ));
+    }
+    Ok(Json(items))
+}
+
 pub async fn config_get() -> Result<Json<paperprism_config::CliConfig>, ApiError> {
     let conf =
         paperprism_config::load_or_default().map_err(|e| ApiError::Internal(e.to_string()))?;

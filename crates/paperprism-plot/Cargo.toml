@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = []
+python  = ["dep:tokio", "dep:tempfile"]
+
 [dependencies]
 paperprism-core = { workspace = true }
 serde           = { workspace = true }
@@ -11,3 +15,5 @@ serde_json      = { workspace = true }
 thiserror       = { workspace = true }
 plotters        = { version = "0.3", default-features = false, features = ["bitmap_backend", "bitmap_encoder", "all_series", "ttf"] }
 image           = { version = "0.25", default-features = false, features = ["png"] }
+tokio           = { workspace = true, optional = true, features = ["process", "io-util", "fs"] }
+tempfile        = { version = "3", optional = true }

@@ -124,6 +124,16 @@ pub struct GetRunArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PolishDiagramArgs {
+    /// Path to the existing diagram image.
+    pub image_path: PathBuf,
+    #[serde(default)]
+    pub method_text: Option<String>,
+    #[serde(default)]
+    pub caption: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ContinueRunArgs {
     pub run_id: String,
     pub item_id: String,
@@ -255,6 +265,20 @@ impl PaperPrismServer {
         });
         Ok(CallToolResult::success(vec![Content::text(
             payload.to_string(),
+        )]))
+    }
+
+    #[tool(
+        description = "Polish an existing diagram. Runs Stylist agent against the \
+        NeurIPS 2025 style guide on a user-supplied image; returns a revised description."
+    )]
+    pub async fn polish_diagram(
+        &self,
+        Parameters(args): Parameters<PolishDiagramArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let result = polish(args).await?;
+        Ok(CallToolResult::success(vec![Content::text(
+            serde_json::to_string(&result).unwrap_or_default(),
         )]))
     }
 
@@ -490,6 +514,72 @@ async fn evaluate(args: EvaluateDiagramArgs) -> Result<EvalResult, ErrorData> {
         readability: scores.and_then(|s| s.get(&Readability).copied()),
         aesthetics: scores.and_then(|s| s.get(&Aesthetics).copied()),
         critic_notes: notes,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct PolishResult {
+    pub run_id: String,
+    pub run_dir: PathBuf,
+    pub styled_description: Option<String>,
+}
+
+async fn polish(args: PolishDiagramArgs) -> Result<PolishResult, ErrorData> {
+    if !args.image_path.exists() {
+        return Err(ErrorData::invalid_params(
+            format!("image not found: {}", args.image_path.display()),
+            None,
+        ));
+    }
+    let conf = cfg::load_or_default()
+        .map_err(|e| ErrorData::internal_error(format!("config: {e}"), None))?;
+    let mut ctx = RunContext::new(
+        TaskKind::Diagram,
+        SourceInputs {
+            method_text: args.method_text,
+            caption: args.caption,
+            existing_image_path: Some(args.image_path.clone()),
+            ..Default::default()
+        },
+        "polish",
+    );
+    ctx.iterations.push(paperprism_core::IterationArtifact {
+        round: 0,
+        description_used: "user-supplied diagram".into(),
+        image_path: Some(args.image_path),
+        succeeded: true,
+        critic_notes: None,
+        timestamp: Utc::now(),
+    });
+    let run_id = ctx.run_meta.run_id.clone();
+    let paths = RunPaths::new(default_root(), &run_id);
+    paths
+        .ensure_run_dir()
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+
+    let vlm =
+        cfg::build_vlm(&conf).map_err(|e| ErrorData::internal_error(format!("vlm: {e}"), None))?;
+    let img = cfg::build_image_gen(&conf)
+        .map_err(|e| ErrorData::internal_error(format!("image gen: {e}"), None))?;
+    let pipeline = TwoPhasePipelineBuilder::new(vlm, img)
+        .exp_mode(ExpMode::DevPlannerStylist)
+        .max_critic_rounds(0)
+        .vlm_model(conf.vlm.model.clone())
+        .image_model(conf.image_gen.model.clone())
+        .run_dir(paths.run_dir())
+        .build();
+
+    let mut sink = NoopEventSink;
+    let final_ctx = pipeline
+        .run(ctx, &mut sink)
+        .await
+        .map_err(|e| ErrorData::internal_error(format!("polish pipeline: {e}"), None))?;
+    let _ = write_item_ctx(&paths, &final_ctx);
+
+    Ok(PolishResult {
+        run_id,
+        run_dir: paths.run_dir(),
+        styled_description: final_ctx.style.map(|s| s.styled_description),
     })
 }
 

@@ -156,20 +156,42 @@ impl Agent for Retriever {
                 return Ok(());
             }
         };
-        let query = ctx
-            .optimized_input
-            .as_ref()
-            .map(|o| o.clarified_intent.clone())
-            .or_else(|| ctx.source.caption.clone())
-            .or_else(|| ctx.source.visual_intent.clone())
-            .unwrap_or_default();
-        let top = paperprism_bench::retrieve_top_k(&items, &query, self.k);
+
+        // Manual selection: user picked specific reference IDs. Look them up;
+        // missing IDs are silently dropped with a warning.
+        let top = if !ctx.source.reference_ids.is_empty() {
+            let mut picked = Vec::new();
+            for id in &ctx.source.reference_ids {
+                match items.iter().find(|i| &i.id == id) {
+                    Some(item) => picked.push(item.clone()),
+                    None => tracing::warn!("manual reference id not in bench: {id}"),
+                }
+            }
+            ctx.extras.insert(
+                "retriever_mode".into(),
+                serde_json::Value::String("manual".into()),
+            );
+            picked
+        } else {
+            let query = ctx
+                .optimized_input
+                .as_ref()
+                .map(|o| o.clarified_intent.clone())
+                .or_else(|| ctx.source.caption.clone())
+                .or_else(|| ctx.source.visual_intent.clone())
+                .unwrap_or_default();
+            ctx.extras.insert(
+                "retriever_mode".into(),
+                serde_json::Value::String("auto".into()),
+            );
+            paperprism_bench::retrieve_top_k(&items, &query, self.k)
+        };
+
         let ids: Vec<String> = top.iter().map(|i| i.id.clone()).collect();
         ctx.extras.insert(
             "retrieved_refs".into(),
             serde_json::to_value(&ids).unwrap_or(serde_json::Value::Null),
         );
-        // Stash full items for the Planner via extras. Stylist reads same.
         ctx.extras.insert(
             "retrieved_items".into(),
             serde_json::to_value(&top).unwrap_or(serde_json::Value::Null),
@@ -306,7 +328,10 @@ impl Agent for Visualizer {
                 .await
                 .map(|r| r.image.bytes)
                 .map_err(AgentError::from),
-            TaskKind::Plot => self.render_plot(&prompt).await,
+            TaskKind::Plot => match ctx.source.plot_code.as_deref() {
+                Some(code) if !code.trim().is_empty() => self.render_plot_from_code(code).await,
+                _ => self.render_plot(&prompt).await,
+            },
         };
 
         let (image_path, succeeded) = match bytes_result {
@@ -348,6 +373,14 @@ impl Visualizer {
         let spec: paperprism_plot::PlotSpec = serde_json::from_str(extract_json(&resp.text))
             .map_err(|e| AgentError::Failed(format!("PlotSpec parse: {e}")))?;
         paperprism_plot::render(&spec).map_err(|e| AgentError::Failed(format!("plot render: {e}")))
+    }
+
+    async fn render_plot_from_code(&self, code: &str) -> Result<Vec<u8>, AgentError> {
+        let backend = paperprism_plot::python::PythonBackend::default();
+        backend
+            .render_code(code)
+            .await
+            .map_err(|e| AgentError::Failed(format!("python plot render: {e}")))
     }
 
     fn persist_image(

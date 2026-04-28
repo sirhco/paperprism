@@ -1,6 +1,7 @@
 pub mod api;
 pub mod app_state;
 pub mod broadcast_sink;
+pub mod components;
 pub mod runner;
 pub mod runs_index;
 pub mod ui;
@@ -23,10 +24,13 @@ pub fn router(state: AppState) -> Router {
         .route("/batch", get(ui::batch_form))
         .route("/runs", get(ui::runs_index_page))
         .route("/runs/{run_id}", get(ui::run_detail))
+        .route("/examples", get(ui::examples_page))
+        .route("/polish", get(ui::polish_form))
         .route("/settings", get(ui::settings))
-        // API
         .route("/api/run", post(api::start_run))
         .route("/api/batch", post(api::start_batch))
+        .route("/api/polish", post(api::start_polish))
+        .route("/api/examples/{task}", get(api::list_examples))
         .route("/api/config", get(api::config_get).post(api::config_set))
         .route("/api/runs", get(api::list_runs))
         .route("/api/runs/{run_id}", get(api::get_run))

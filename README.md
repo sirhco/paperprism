@@ -5,6 +5,10 @@ statistical plots from text descriptions. Rust port of
 [PaperBanana](https://github.com/dwzhu-pku/PaperBanana) with local-first model
 providers, a web UI, and an MCP server for IDE integration.
 
+> ⚠️ **Alpha Software — Use With Caution**
+>
+> PaperPrism is in active alpha development. APIs, configuration formats, and CLI interfaces may change without notice between releases. Data loss, crashes, and breaking changes are possible. Not recommended for production use. Feedback and bug reports welcome via [GitHub Issues](https://github.com/chrisolson/paperprism/issues).
+
 ## Install
 
 ### macOS / Linux (Homebrew)
@@ -43,6 +47,24 @@ paperprism run --caption "..."      # single figure
 paperprism batch manifest.yaml      # many figures concurrently
 paperprism-studio --port 8721       # web UI at http://127.0.0.1:8721
 ```
+
+### Reference example workflows
+
+PaperPrism supports three new flows beyond plain text → figure:
+
+- **Manual reference selection.** Browse cached PaperBananaBench items at
+  `/examples` (or curl `/api/examples/{diagram|plot}`). Tick boxes, copy
+  the comma-separated `reference_ids` into the diagram/plot form. The
+  Retriever skips its scoring and uses your picks directly.
+- **Upload plot code.** Plot form has a "Plot code" textarea. Paste
+  matplotlib Python; the `python` plot backend (`pip install matplotlib`)
+  runs your code in a `python3 -` subprocess and reads the PNG back.
+  Bypasses VLM PlotSpec emission entirely.
+- **Polish existing diagrams.** `paperprism polish --image draft.png
+  --caption "..."` runs the Stylist + Critic against the NeurIPS style
+  guide on a user-supplied figure. Emits a revised description; pair with
+  `generate_diagram` to re-render. Studio page at `/polish`. MCP tool
+  `polish_diagram`.
 
 ### MCP integration (Claude Code, Cursor, Zed)
 

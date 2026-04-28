@@ -1,6 +1,11 @@
-//! Pure-Rust plot rendering via `plotters`.
+//! Plot rendering. Pure-Rust via `plotters` by default. Optional `python`
+//! feature enables a matplotlib sidecar so users can submit existing plot
+//! code unchanged.
 
 pub mod theme;
+
+#[cfg(feature = "python")]
+pub mod python;
 
 use std::io::Cursor;
 

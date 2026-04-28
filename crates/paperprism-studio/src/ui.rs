@@ -68,6 +68,8 @@ fn layout(title: &str, body: &str) -> String {
   <a href="/plot">Plot</a>
   <a href="/batch">Batch</a>
   <a href="/runs">Runs</a>
+  <a href="/polish">Polish</a>
+  <a href="/examples">Examples</a>
   <a href="/settings">Settings</a>
 </nav>
 <main>{body}</main>
@@ -117,6 +119,8 @@ pub async fn diagram_form() -> Html<String> {
     </select></div>
     <div><label>Max critic rounds</label><input name="max_critic_rounds" type="number" value="2"/></div>
   </div>
+  <div><label>Reference IDs (comma-separated, optional — see <a href="/examples">examples</a>)</label>
+    <input name="reference_ids" placeholder="ref_1, ref_25, ref_100"/></div>
   <button type="submit">Run</button>
 </form>
 </div>
@@ -144,6 +148,10 @@ pub async fn plot_form() -> Html<String> {
     </select></div>
     <div><label>Max critic rounds</label><input name="max_critic_rounds" type="number" value="1"/></div>
   </div>
+  <div><label>Reference IDs (optional)</label>
+    <input name="reference_ids" placeholder="ref_1, ref_25"/></div>
+  <div><label>Plot code (optional matplotlib Python — bypasses VLM PlotSpec)</label>
+    <textarea name="plot_code" placeholder="import matplotlib.pyplot as plt&#10;fig, ax = plt.subplots()&#10;ax.plot([1,2,3],[1,4,2])&#10;plt.savefig('out.png')" style="font-family:ui-monospace, monospace;"></textarea></div>
   <button type="submit">Run</button>
 </form>
 </div>
@@ -170,6 +178,9 @@ async function go(ev) {{
   if (fd.get("method_text")) body.method_text = fd.get("method_text");
   if (fd.get("caption")) body.caption = fd.get("caption");
   if (fd.get("visual_intent")) body.visual_intent = fd.get("visual_intent");
+  if (fd.get("plot_code")) body.plot_code = fd.get("plot_code");
+  const refs = fd.get("reference_ids");
+  if (refs) body.reference_ids = refs.split(',').map(s => s.trim()).filter(Boolean);
   const resp = await fetch('/api/run', {{ method:'POST', headers:{{'content-type':'application/json'}}, body: JSON.stringify(body) }});
   if (!resp.ok) {{ document.getElementById('events').innerHTML = '<div class="err ev">' + (await resp.text()) + '</div>'; return false; }}
   const j = await resp.json();
@@ -345,6 +356,105 @@ async function continueRun(ev, runId, itemId) {
 </script>"#,
     );
     Ok(Html(layout("Run detail", &body)).into_response())
+}
+
+pub async fn examples_page() -> Html<String> {
+    let body = r##"<h1>Reference examples</h1>
+<div class="card">
+<p class="muted">Browse cached PaperBananaBench items. Tick boxes to copy IDs into a comma-separated list, then paste into a Diagram or Plot run with <code>reference_ids</code>.</p>
+<div class="row">
+  <button onclick="loadExamples('diagram')">Diagram pool</button>
+  <button onclick="loadExamples('plot')">Plot pool</button>
+</div>
+<input id="filter" placeholder="Filter by keyword…" oninput="renderItems()" style="margin-top:12px"/>
+<div id="picked" class="muted" style="margin:12px 0">picked: 0</div>
+<textarea id="picked-ids" readonly style="min-height:60px; font-family:ui-monospace, monospace; font-size:12px;"></textarea>
+<div id="examples" class="iters" style="margin-top:14px"></div>
+</div>
+<script>
+let allItems = [];
+const picked = new Set();
+async function loadExamples(task) {
+  const r = await fetch('/api/examples/' + task);
+  if (!r.ok) {
+    document.getElementById('examples').innerHTML = '<div class="muted">no cache; run <code>paperprism bench fetch</code></div>';
+    return;
+  }
+  allItems = await r.json();
+  renderItems();
+}
+function renderItems() {
+  const f = document.getElementById('filter').value.toLowerCase();
+  const out = document.getElementById('examples');
+  out.innerHTML = '';
+  for (const item of allItems) {
+    const hay = (item.content || '') + ' ' + (item.visual_intent || '');
+    if (f && !hay.toLowerCase().includes(f)) continue;
+    const div = document.createElement('div');
+    div.className = 'card';
+    const checked = picked.has(item.id) ? 'checked' : '';
+    div.innerHTML = `<label><input type="checkbox" data-id="${item.id}" ${checked}/> <strong>${item.id}</strong></label>
+<div class="muted" style="margin-top:6px">${(item.content || item.visual_intent || '').slice(0, 200)}</div>`;
+    div.querySelector('input').addEventListener('change', e => {
+      if (e.target.checked) picked.add(item.id); else picked.delete(item.id);
+      updatePicked();
+    });
+    out.appendChild(div);
+  }
+}
+function updatePicked() {
+  document.getElementById('picked').textContent = `picked: ${picked.size}`;
+  document.getElementById('picked-ids').value = Array.from(picked).join(',');
+}
+loadExamples('diagram');
+</script>"##;
+    Html(layout("Examples", body))
+}
+
+pub async fn polish_form() -> Html<String> {
+    let body = r##"<h1>Polish existing diagram</h1>
+<div class="card">
+<p class="muted">Upload an existing diagram. The Stylist + Critic agents will critique it against the NeurIPS 2025 style guide and emit a revised description.</p>
+<form id="pf" onsubmit="return polish(event)">
+  <div><label>Existing image path (local)</label><input name="image_path" placeholder="/path/to/figure.png"/></div>
+  <div><label>Original methodology / context</label><textarea name="method_text"></textarea></div>
+  <div><label>Caption</label><input name="caption"/></div>
+  <button type="submit">Polish</button>
+</form>
+</div>
+<div class="card" id="pstatus" style="display:none">
+  <h2>Polish progress</h2>
+  <div id="prun-id" class="muted"></div>
+  <div id="pevents"></div>
+</div>
+<script>
+async function polish(ev) {
+  ev.preventDefault();
+  const fd = new FormData(document.getElementById('pf'));
+  const body = {
+    image_path: fd.get('image_path'),
+    method_text: fd.get('method_text') || null,
+    caption: fd.get('caption') || null,
+  };
+  const r = await fetch('/api/polish', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body) });
+  if (!r.ok) {
+    document.getElementById('pevents').innerHTML = '<div class="ev err">' + (await r.text()) + '</div>';
+    document.getElementById('pstatus').style.display = 'block';
+    return false;
+  }
+  const j = await r.json();
+  document.getElementById('pstatus').style.display = 'block';
+  document.getElementById('prun-id').textContent = 'run_id ' + j.run_id;
+  const out = document.getElementById('pevents');
+  const es = new EventSource('/api/runs/' + j.run_id + '/events');
+  es.addEventListener('pipeline', e => {
+    const d = document.createElement('div'); d.className='ev';
+    d.textContent = e.data; out.appendChild(d);
+  });
+  return false;
+}
+</script>"##;
+    Html(layout("Polish", body))
 }
 
 pub async fn settings() -> Html<String> {

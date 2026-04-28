@@ -19,6 +19,15 @@ pub struct SourceInputs {
     pub csv_path: Option<PathBuf>,
     pub data_inline: Option<serde_json::Value>,
     pub pdf_paths: Vec<PathBuf>,
+    /// Manual reference IDs (skips Retriever's scoring when non-empty).
+    #[serde(default)]
+    pub reference_ids: Vec<String>,
+    /// User-supplied plot code (matplotlib Python). Skips VLM PlotSpec.
+    #[serde(default)]
+    pub plot_code: Option<String>,
+    /// Existing image to polish (for the Polish flow).
+    #[serde(default)]
+    pub existing_image_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

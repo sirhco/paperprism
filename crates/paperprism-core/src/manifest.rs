@@ -75,6 +75,24 @@ pub struct ManifestItem {
 
     #[garde(skip)]
     pub output: Option<PathBuf>,
+
+    /// Manual reference selection. When non-empty, the Retriever skips its
+    /// scoring and uses these IDs directly (must exist in the cached
+    /// PaperBananaBench split). Empty = auto-retrieve.
+    #[serde(default)]
+    #[garde(skip)]
+    pub reference_ids: Vec<String>,
+
+    /// User-supplied plot code (matplotlib Python). Bypasses VLM PlotSpec
+    /// emission; rendered via the `python` plot backend.
+    #[serde(default)]
+    #[garde(skip)]
+    pub plot_code: Option<String>,
+
+    /// Path to a plot code file (alternative to inline `plot_code`).
+    #[serde(default)]
+    #[garde(skip)]
+    pub plot_code_path: Option<PathBuf>,
 }
 
 impl Manifest {
