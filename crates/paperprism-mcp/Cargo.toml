@@ -8,12 +8,30 @@ license.workspace = true
 name = "paperprism-mcp"
 path = "src/main.rs"
 
+[lib]
+path = "src/lib.rs"
+
 [dependencies]
 paperprism-core      = { workspace = true }
 paperprism-pipeline  = { workspace = true }
 paperprism-providers = { workspace = true }
-anyhow               = { workspace = true }
-tokio                = { workspace = true }
-tracing              = { workspace = true }
-tracing-subscriber   = { workspace = true }
-serde_json           = { workspace = true }
+paperprism-persist   = { workspace = true }
+paperprism-agents    = { workspace = true }
+
+anyhow             = { workspace = true }
+async-trait        = { workspace = true }
+chrono             = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+tokio              = { workspace = true }
+tracing            = { workspace = true }
+tracing-subscriber = { workspace = true }
+ulid               = { workspace = true }
+schemars           = "1"
+
+rmcp = { version = "1.5", features = ["server", "transport-io", "macros", "schemars"] }
+
+[dev-dependencies]
+tokio      = { workspace = true, features = ["macros", "rt-multi-thread", "process", "io-util"] }
+ulid       = { workspace = true }
+rmcp       = { version = "1.5", features = ["client", "transport-async-rw"] }
