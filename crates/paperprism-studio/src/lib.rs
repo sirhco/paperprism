@@ -1,6 +1,10 @@
 //! Studio — Leptos SSR + hydrate.
 
 pub mod components;
+pub mod dto;
+
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+pub mod web_fetch;
 
 #[cfg(feature = "ssr")]
 pub mod api;
@@ -18,9 +22,23 @@ pub mod ui;
 #[cfg(feature = "hydrate")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn hydrate() {
+    use crate::components::*;
     use leptos::mount::hydrate_body;
+    use leptos::prelude::*;
     console_error_panic_hook::set_once();
-    hydrate_body(crate::components::App);
+    let path = web_sys::window()
+        .and_then(|w| w.location().pathname().ok())
+        .unwrap_or_else(|| "/".into());
+    match path.as_str() {
+        "/settings" => hydrate_body(|| view! { <Layout><Settings/></Layout> }),
+        "/diagram" => hydrate_body(|| view! { <Layout><DiagramForm/></Layout> }),
+        "/plot" => hydrate_body(|| view! { <Layout><PlotForm/></Layout> }),
+        "/batch" => hydrate_body(|| view! { <Layout><BatchForm/></Layout> }),
+        "/polish" => hydrate_body(|| view! { <Layout><PolishForm/></Layout> }),
+        "/runs" => hydrate_body(|| view! { <Layout><RunsIndex/></Layout> }),
+        "/examples" => hydrate_body(|| view! { <Layout><ExamplesPage/></Layout> }),
+        _ => hydrate_body(App),
+    }
 }
 
 #[cfg(feature = "ssr")]
@@ -52,6 +70,11 @@ mod ssr_bindings {
             .route("/api/polish", post(api::start_polish))
             .route("/api/examples/{task}", get(api::list_examples))
             .route("/api/config", get(api::config_get).post(api::config_set))
+            .route("/api/keys", get(api::keys_list))
+            .route(
+                "/api/keys/{provider}",
+                post(api::keys_set).delete(api::keys_unset),
+            )
             .route("/api/runs", get(api::list_runs))
             .route("/api/runs/{run_id}", get(api::get_run))
             .route("/api/runs/{run_id}/events", get(api::stream_events))
@@ -62,7 +85,7 @@ mod ssr_bindings {
             )
             .route("/pkg/paperprism_studio.js", get(api::serve_hydrate_js))
             .route(
-                "/pkg/paperprism_studio_bg.wasm",
+                "/pkg/paperprism_studio.wasm",
                 get(api::serve_hydrate_wasm),
             )
             .layer(TraceLayer::new_for_http())

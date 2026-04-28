@@ -18,6 +18,8 @@ default = ["ssr"]
 hydrate = [
     "leptos/hydrate",
     "dep:wasm-bindgen",
+    "dep:wasm-bindgen-futures",
+    "dep:js-sys",
     "dep:web-sys",
 ]
 ssr = [
@@ -58,8 +60,15 @@ anyhow             = { workspace = true }
 clap               = { workspace = true }
 
 # Hydrate-only deps (wasm32 entry).
-wasm-bindgen    = { version = "0.2", optional = true }
-web-sys         = { version = "0.3", features = ["EventSource", "MessageEvent", "HtmlInputElement", "HtmlTextAreaElement"], optional = true }
+wasm-bindgen         = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+js-sys               = { version = "0.3", optional = true }
+web-sys              = { version = "0.3", features = [
+    "EventSource", "MessageEvent",
+    "HtmlInputElement", "HtmlTextAreaElement", "HtmlSelectElement",
+    "Window", "Location",
+    "Request", "RequestInit", "RequestMode", "Response", "Headers",
+], optional = true }
 
 # SSR-only deps.
 paperprism-pipeline  = { workspace = true, optional = true }

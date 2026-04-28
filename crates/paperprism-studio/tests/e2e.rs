@@ -97,6 +97,65 @@ async fn start_run_then_subscribe_to_events() {
 }
 
 #[tokio::test]
+async fn keys_list_returns_array() {
+    let addr = spawn_server().await;
+    let resp = reqwest::get(format!("http://{addr}/api/keys")).await.unwrap();
+    assert!(resp.status().is_success());
+    let v: serde_json::Value = resp.json().await.unwrap();
+    let arr = v.as_array().expect("array");
+    assert_eq!(arr.len(), 4);
+    for entry in arr {
+        assert!(entry["provider"].is_string());
+        assert!(entry["present"].is_boolean());
+    }
+}
+
+#[tokio::test]
+async fn keys_set_unknown_provider_404() {
+    let addr = spawn_server().await;
+    let resp = reqwest::Client::new()
+        .post(format!("http://{addr}/api/keys/not_a_provider"))
+        .json(&serde_json::json!({"key": "abc"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 404);
+}
+
+#[tokio::test]
+async fn keys_set_keyless_provider_400() {
+    let addr = spawn_server().await;
+    let resp = reqwest::Client::new()
+        .post(format!("http://{addr}/api/keys/ollama"))
+        .json(&serde_json::json!({"key": "abc"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 400);
+    let body = resp.text().await.unwrap();
+    assert!(body.contains("does not use"), "got body: {body}");
+}
+
+#[tokio::test]
+async fn config_rejects_mflux_as_vlm() {
+    let addr = spawn_server().await;
+    let payload = serde_json::json!({
+        "defaults": { "task": "diagram", "exp_mode": "dev_full", "max_critic_rounds": 3 },
+        "vlm": { "provider": "mflux", "model": "x" },
+        "image_gen": { "provider": "fake", "model": "fake" },
+        "providers": {},
+        "plot": { "backend": "plotters" }
+    });
+    let resp = reqwest::Client::new()
+        .post(format!("http://{addr}/api/config"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 400);
+}
+
+#[tokio::test]
 async fn unknown_run_events_returns_404() {
     let addr = spawn_server().await;
     let resp = reqwest::get(format!("http://{addr}/api/runs/no-such/events"))

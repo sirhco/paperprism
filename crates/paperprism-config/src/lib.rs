@@ -45,6 +45,7 @@ pub struct Providers {
     pub shimmy: Option<ShimmyCfg>,
     pub gemini_direct: Option<GeminiCfg>,
     pub gemini_vertex: Option<VertexCfg>,
+    pub mflux: Option<MfluxCfg>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,6 +62,13 @@ pub struct GeminiCfg {}
 pub struct VertexCfg {
     pub project: String,
     pub location: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MfluxCfg {
+    pub bin: Option<String>,
+    pub steps: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,12 +269,21 @@ pub fn build_vlm_from(
 
 pub fn build_image_gen_from(
     provider: ProviderId,
-    _cfg: &CliConfig,
+    cfg: &CliConfig,
 ) -> anyhow::Result<Arc<dyn ImageGenProvider>> {
     let raw: Arc<dyn ImageGenProvider> = match provider {
         ProviderId::Fake => Arc::new(FakeImageGenProvider),
         ProviderId::GeminiDirect => Arc::new(GeminiDirectProvider::new(need_secret(provider)?)),
-        ProviderId::Mflux => Arc::new(MfluxProvider::default()),
+        ProviderId::Mflux => {
+            let mflux = cfg.providers.mflux.as_ref();
+            let bin = mflux.and_then(|m| m.bin.clone()).unwrap_or_else(|| "mflux-generate".into());
+            let steps = mflux.and_then(|m| m.steps);
+            let mut p = MfluxProvider::new(bin);
+            if let Some(s) = steps {
+                p = p.with_steps(s);
+            }
+            Arc::new(p)
+        }
         ProviderId::GeminiVertex => {
             anyhow::bail!("gemini_vertex requires async init; not yet wired");
         }

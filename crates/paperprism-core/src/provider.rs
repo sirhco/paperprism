@@ -20,6 +20,18 @@ pub enum ProviderId {
 }
 
 impl ProviderId {
+    pub const ALL: &'static [Self] = &[
+        Self::Fake,
+        Self::Ollama,
+        Self::Shimmy,
+        Self::Mflux,
+        Self::GeminiDirect,
+        Self::GeminiVertex,
+        Self::OpenAi,
+        Self::Anthropic,
+        Self::OpenRouter,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             ProviderId::Fake => "fake",
@@ -32,6 +44,77 @@ impl ProviderId {
             ProviderId::Anthropic => "anthropic",
             ProviderId::OpenRouter => "openrouter",
         }
+    }
+
+    pub fn supports_vlm(self) -> bool {
+        !matches!(self, Self::Mflux)
+    }
+
+    pub fn supports_image(self) -> bool {
+        matches!(
+            self,
+            Self::Fake | Self::GeminiDirect | Self::GeminiVertex | Self::Mflux
+        )
+    }
+
+    pub fn needs_api_key(self) -> bool {
+        matches!(
+            self,
+            Self::OpenAi | Self::Anthropic | Self::GeminiDirect | Self::OpenRouter
+        )
+    }
+}
+
+impl std::str::FromStr for ProviderId {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "fake" => Self::Fake,
+            "ollama" => Self::Ollama,
+            "shimmy" => Self::Shimmy,
+            "mflux" => Self::Mflux,
+            "google" | "gemini" | "gemini_direct" => Self::GeminiDirect,
+            "vertex" | "gemini_vertex" => Self::GeminiVertex,
+            "openai" => Self::OpenAi,
+            "anthropic" | "claude" => Self::Anthropic,
+            "openrouter" => Self::OpenRouter,
+            other => return Err(format!("unknown provider: {other}")),
+        })
+    }
+}
+
+#[cfg(test)]
+mod provider_id_tests {
+    use super::*;
+
+    #[test]
+    fn all_has_nine_entries() {
+        assert_eq!(ProviderId::ALL.len(), 9);
+    }
+
+    #[test]
+    fn name_from_str_roundtrip() {
+        for &p in ProviderId::ALL {
+            let parsed: ProviderId = p.name().parse().unwrap();
+            assert_eq!(parsed, p);
+        }
+    }
+
+    #[test]
+    fn from_str_aliases() {
+        assert_eq!("google".parse::<ProviderId>().unwrap(), ProviderId::GeminiDirect);
+        assert_eq!("claude".parse::<ProviderId>().unwrap(), ProviderId::Anthropic);
+        assert_eq!("vertex".parse::<ProviderId>().unwrap(), ProviderId::GeminiVertex);
+    }
+
+    #[test]
+    fn role_predicates() {
+        assert!(ProviderId::Anthropic.supports_vlm());
+        assert!(!ProviderId::Mflux.supports_vlm());
+        assert!(ProviderId::Mflux.supports_image());
+        assert!(!ProviderId::Anthropic.supports_image());
+        assert!(ProviderId::Anthropic.needs_api_key());
+        assert!(!ProviderId::Ollama.needs_api_key());
     }
 }
 

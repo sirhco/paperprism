@@ -72,6 +72,11 @@ impl MfluxProvider {
         self.mode = mode;
         self
     }
+
+    pub fn with_steps(mut self, steps: u32) -> Self {
+        self.steps = steps;
+        self
+    }
 }
 
 struct Sidecar {

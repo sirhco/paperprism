@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::Stream;
-use paperprism_core::Manifest;
+use paperprism_core::{Manifest, ProviderId};
 use paperprism_persist::default_root;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
@@ -140,8 +140,66 @@ pub async fn config_get() -> Result<Json<paperprism_config::CliConfig>, ApiError
 pub async fn config_set(
     Json(conf): Json<paperprism_config::CliConfig>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    if !conf.vlm.provider.supports_vlm() {
+        return Err(ApiError::BadRequest(format!(
+            "{} cannot be used as a VLM",
+            conf.vlm.provider.name()
+        )));
+    }
+    if !conf.image_gen.provider.supports_image() {
+        return Err(ApiError::BadRequest(format!(
+            "{} cannot be used as image-gen",
+            conf.image_gen.provider.name()
+        )));
+    }
     let path = paperprism_config::config_path();
     paperprism_config::write(&path, &conf).map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+use crate::dto::{KeyEntry, KeySetReq};
+
+pub async fn keys_list() -> Json<Vec<KeyEntry>> {
+    let xs = paperprism_config::list_secrets()
+        .into_iter()
+        .map(|(p, present)| KeyEntry {
+            provider: p.name().into(),
+            present,
+        })
+        .collect();
+    Json(xs)
+}
+
+pub async fn keys_set(
+    Path(provider): Path<String>,
+    Json(req): Json<KeySetReq>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let p: ProviderId = provider.parse().map_err(ApiError::NotFound)?;
+    if paperprism_config::spec_for(p).is_none() {
+        return Err(ApiError::BadRequest(format!(
+            "{} does not use a stored API key",
+            p.name()
+        )));
+    }
+    let key = req.key.trim();
+    if key.is_empty() {
+        return Err(ApiError::BadRequest("empty key".into()));
+    }
+    paperprism_config::set_secret(p, key).map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+pub async fn keys_unset(
+    Path(provider): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let p: ProviderId = provider.parse().map_err(ApiError::NotFound)?;
+    if paperprism_config::spec_for(p).is_none() {
+        return Err(ApiError::BadRequest(format!(
+            "{} does not use a stored API key",
+            p.name()
+        )));
+    }
+    paperprism_config::unset_secret(p).map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -168,7 +226,7 @@ pub async fn serve_hydrate_wasm() -> Result<Response, ApiError> {
     let path = std::env::var("LEPTOS_SITE_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::path::PathBuf::from("target/site"))
-        .join("pkg/paperprism_studio_bg.wasm");
+        .join("pkg/paperprism_studio.wasm");
     let bytes = tokio::fs::read(&path).await.map_err(|_| {
         ApiError::NotFound(format!(
             "{} (run `cargo leptos build` first)",
@@ -201,6 +259,7 @@ pub async fn iteration_image(
 #[derive(Debug)]
 pub enum ApiError {
     NotFound(String),
+    BadRequest(String),
     Internal(String),
 }
 
@@ -214,6 +273,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, body) = match self {
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m),
+            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             ApiError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
         };
         (status, body).into_response()
