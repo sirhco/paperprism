@@ -99,6 +99,10 @@ Skill markdown files in `skills/` define `/generate-diagram`,
 API keys are stored in the OS keyring (Keychain / Credential Manager /
 Secret Service), never in plain files.
 
+For per-provider setup, model selection, troubleshooting, and cost
+guidance, see [PROVIDERS.md](PROVIDERS.md). For local testing flows
+see [TESTING.md](TESTING.md).
+
 ## Crates
 
 | Crate | Purpose |
