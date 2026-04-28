@@ -16,9 +16,9 @@ members = [
 
 [workspace.package]
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.80"
-authors = ["Chris Olson <chrisolson22@gmail.com>"]
+edition = "2024"
+rust-version = "1.85"
+authors = ["Chris Olson"]
 license = "MIT"
 repository = "https://github.com/chrisolson/paperprism"
 homepage = "https://github.com/chrisolson/paperprism"
