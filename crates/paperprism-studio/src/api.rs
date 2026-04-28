@@ -1,0 +1,128 @@
+use std::convert::Infallible;
+use std::time::Duration;
+
+use axum::Json;
+use axum::body::Body;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use futures::Stream;
+use paperprism_persist::default_root;
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::BroadcastStream;
+
+use crate::app_state::AppState;
+use crate::runner::{ContinueRunRequest, StartRunRequest, StartRunResponse};
+use crate::runs_index;
+
+pub async fn start_run(
+    State(state): State<AppState>,
+    Json(req): Json<StartRunRequest>,
+) -> Result<Json<StartRunResponse>, ApiError> {
+    let resp = crate::runner::start_single_run(state, req)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(resp))
+}
+
+pub async fn list_runs() -> Json<Vec<runs_index::RunSummary>> {
+    Json(runs_index::list_runs(&default_root()))
+}
+
+pub async fn get_run(Path(run_id): Path<String>) -> Result<Json<RunDetail>, ApiError> {
+    let root = default_root();
+    let items = runs_index::list_items(&root, &run_id);
+    let mut item_data = Vec::with_capacity(items.len());
+    for item_id in &items {
+        if let Some(ctx) = runs_index::read_item_ctx(&root, &run_id, item_id) {
+            item_data.push(ItemEntry {
+                item_id: item_id.clone(),
+                ctx,
+            });
+        }
+    }
+    Ok(Json(RunDetail {
+        run_id,
+        items: item_data,
+    }))
+}
+
+#[derive(serde::Serialize)]
+pub struct RunDetail {
+    pub run_id: String,
+    pub items: Vec<ItemEntry>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ItemEntry {
+    pub item_id: String,
+    pub ctx: serde_json::Value,
+}
+
+pub async fn stream_events(
+    State(state): State<AppState>,
+    Path(run_id): Path<String>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
+    let rx = state
+        .subscribe(&run_id)
+        .await
+        .ok_or_else(|| ApiError::NotFound(format!("run {run_id}")))?;
+    let stream = BroadcastStream::new(rx).filter_map(|res| {
+        let evt = res.ok()?;
+        let json = serde_json::to_string(&evt).ok()?;
+        Some(Ok(Event::default().event("pipeline").data(json)))
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+}
+
+pub async fn continue_run(
+    State(state): State<AppState>,
+    Path(run_id): Path<String>,
+    Json(req): Json<ContinueRunRequest>,
+) -> Result<Json<StartRunResponse>, ApiError> {
+    let resp = crate::runner::continue_run(state, run_id, req)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(resp))
+}
+
+pub async fn iteration_image(
+    Path((run_id, item_id, round)): Path<(String, String, u32)>,
+) -> Result<Response, ApiError> {
+    let path = default_root()
+        .join("runs")
+        .join(&run_id)
+        .join("items")
+        .join(&item_id)
+        .join("iterations")
+        .join(format!("{round}.png"));
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| ApiError::NotFound(format!("iteration {round} for {item_id}")))?;
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+    Ok((StatusCode::OK, headers, Body::from(bytes)).into_response())
+}
+
+#[derive(Debug)]
+pub enum ApiError {
+    NotFound(String),
+    Internal(String),
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        ApiError::Internal(e.to_string())
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, body) = match self {
+            ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m),
+            ApiError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+        };
+        (status, body).into_response()
+    }
+}

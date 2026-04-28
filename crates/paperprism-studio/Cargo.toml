@@ -8,11 +8,36 @@ license.workspace = true
 name = "paperprism-studio"
 path = "src/main.rs"
 
+[lib]
+path = "src/lib.rs"
+
 [dependencies]
 paperprism-core      = { workspace = true }
 paperprism-pipeline  = { workspace = true }
 paperprism-providers = { workspace = true }
-anyhow               = { workspace = true }
-tokio                = { workspace = true }
-tracing              = { workspace = true }
-tracing-subscriber   = { workspace = true }
+paperprism-persist   = { workspace = true }
+paperprism-agents    = { workspace = true }
+
+anyhow             = { workspace = true }
+async-trait        = { workspace = true }
+clap               = { workspace = true }
+chrono             = { workspace = true }
+futures            = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+tokio              = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "fs", "io-util"] }
+tokio-stream       = { version = "0.1", features = ["sync"] }
+tracing            = { workspace = true }
+tracing-subscriber = { workspace = true }
+ulid               = { workspace = true }
+
+axum            = { version = "0.8", features = ["macros"] }
+tower            = "0.5"
+tower-http       = { version = "0.6", features = ["fs", "trace", "cors"] }
+# Note: Leptos hydration deferred to M3.5. UI is server-rendered HTML
+# strings for now — keeps single binary, no wasm toolchain needed.
+
+[dev-dependencies]
+reqwest = { workspace = true, features = ["stream"] }
+tokio   = { workspace = true, features = ["test-util"] }
+futures = { workspace = true }

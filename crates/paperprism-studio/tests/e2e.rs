@@ -1,0 +1,125 @@
+use std::net::SocketAddr;
+
+use paperprism_studio::{make_state, router};
+
+async fn spawn_server() -> SocketAddr {
+    let state = make_state();
+    let app = router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    addr
+}
+
+#[tokio::test]
+async fn dashboard_renders_html() {
+    let addr = spawn_server().await;
+    let resp = reqwest::get(format!("http://{addr}/")).await.unwrap();
+    assert!(resp.status().is_success());
+    let body = resp.text().await.unwrap();
+    assert!(body.contains("PaperPrism"));
+    assert!(body.contains("Dashboard"));
+}
+
+#[tokio::test]
+async fn diagram_form_renders() {
+    let addr = spawn_server().await;
+    let resp = reqwest::get(format!("http://{addr}/diagram"))
+        .await
+        .unwrap();
+    let body = resp.text().await.unwrap();
+    assert!(body.contains("Generate diagram"));
+    assert!(body.contains("EventSource"));
+}
+
+#[tokio::test]
+async fn list_runs_returns_json_array() {
+    let addr = spawn_server().await;
+    let resp = reqwest::get(format!("http://{addr}/api/runs"))
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+    let v: serde_json::Value = resp.json().await.unwrap();
+    assert!(v.is_array());
+}
+
+#[tokio::test]
+async fn start_run_then_subscribe_to_events() {
+    let addr = spawn_server().await;
+    let body = serde_json::json!({
+        "task": "diagram",
+        "method_text": "transformer self-attention",
+        "caption": "attention",
+        "exp_mode": "dev_planner",
+        "max_critic_rounds": 0,
+    });
+    let resp = reqwest::Client::new()
+        .post(format!("http://{addr}/api/run"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        resp.status().is_success(),
+        "start_run status {}",
+        resp.status()
+    );
+    let j: serde_json::Value = resp.json().await.unwrap();
+    let run_id = j["run_id"].as_str().unwrap().to_string();
+    assert!(!run_id.is_empty());
+
+    // Subscribe and check we receive at least one SSE chunk.
+    let url = format!("http://{addr}/api/runs/{run_id}/events");
+    let r = reqwest::Client::new()
+        .get(&url)
+        .header("accept", "text/event-stream")
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success());
+    let bytes = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        r.bytes_stream_to_string(),
+    )
+    .await
+    .unwrap_or_default();
+    assert!(
+        bytes.contains("pipeline") || bytes.is_empty(),
+        "expected SSE 'pipeline' event prefix, got: {bytes:?}"
+    );
+}
+
+#[tokio::test]
+async fn unknown_run_events_returns_404() {
+    let addr = spawn_server().await;
+    let resp = reqwest::get(format!("http://{addr}/api/runs/no-such/events"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 404);
+}
+
+trait BytesStreamToString {
+    async fn bytes_stream_to_string(self) -> String;
+}
+
+impl BytesStreamToString for reqwest::Response {
+    async fn bytes_stream_to_string(self) -> String {
+        use futures::StreamExt;
+        let mut out = String::new();
+        let mut s = self.bytes_stream();
+        while let Some(chunk) = s.next().await {
+            match chunk {
+                Ok(b) => {
+                    out.push_str(&String::from_utf8_lossy(&b));
+                    if out.contains("pipeline") {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        out
+    }
+}

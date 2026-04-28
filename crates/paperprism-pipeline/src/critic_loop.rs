@@ -14,8 +14,10 @@ pub struct CriticAgents {
 /// Mirrors PaperBanana's `_run_critic_iterations`. Stop conditions:
 /// 1. Critic verdict = `NoChangesNeeded`.
 /// 2. `round >= max_rounds`.
-/// 3. AutoRefine only: 2 consecutive rounds with no measurable improvement
-///    (delegated to caller via `eval` artifact; not implemented in M0).
+/// 3. AutoRefine only: 2 consecutive rounds with note-length plateau
+///    (delta < `PLATEAU_DELTA` chars).
+const PLATEAU_DELTA: i32 = 64;
+
 pub async fn run_critic_loop(
     ctx: &mut RunContext,
     sink: &mut dyn EventSink,
@@ -23,6 +25,8 @@ pub async fn run_critic_loop(
     cfg: CriticLoopConfig,
 ) -> Result<(), PipelineError> {
     let mut round = 0u32;
+    let mut history: Vec<usize> = Vec::new();
+
     while round < cfg.max_rounds {
         let critic_name = agents.critic.name().to_string();
         sink.emit(PipelineEvent::AgentStart {
@@ -37,13 +41,14 @@ pub async fn run_critic_loop(
         })
         .await;
 
-        let verdict = ctx
+        let notes = ctx
             .iterations
             .last()
             .and_then(|it| it.critic_notes.clone())
-            .map(parse_verdict)
-            .unwrap_or(CriticVerdict::NoChangesNeeded);
+            .unwrap_or_default();
+        history.push(notes.len());
 
+        let verdict = parse_verdict(notes.clone());
         sink.emit(PipelineEvent::CriticVerdict {
             round,
             verdict: verdict.clone(),
@@ -53,6 +58,14 @@ pub async fn run_critic_loop(
         match verdict {
             CriticVerdict::NoChangesNeeded => break,
             CriticVerdict::Refine { suggestions: _ } => {
+                if cfg.auto_refine && plateau_reached(&history) {
+                    sink.emit(PipelineEvent::LogLine {
+                        message: format!("auto_refine: plateau detected at round {round}"),
+                    })
+                    .await;
+                    break;
+                }
+
                 let viz_name = agents.visualizer.name().to_string();
                 sink.emit(PipelineEvent::AgentStart {
                     agent: viz_name.clone(),
@@ -67,7 +80,6 @@ pub async fn run_critic_loop(
                 .await;
 
                 if let Err(e) = res {
-                    // Visualizer failed: keep the previous best image, log, exit.
                     sink.emit(PipelineEvent::LogLine {
                         message: format!("visualizer failed at round {round}: {e}"),
                     })
@@ -79,16 +91,48 @@ pub async fn run_critic_loop(
 
         round += 1;
     }
-    let _ = cfg.auto_refine; // M0: AutoRefine plateau detection not yet implemented.
     Ok(())
 }
 
+fn plateau_reached(history: &[usize]) -> bool {
+    if history.len() < 3 {
+        return false;
+    }
+    let n = history.len();
+    let d1 = (history[n - 1] as i32 - history[n - 2] as i32).abs();
+    let d2 = (history[n - 2] as i32 - history[n - 3] as i32).abs();
+    d1 < PLATEAU_DELTA && d2 < PLATEAU_DELTA
+}
+
 fn parse_verdict(notes: String) -> CriticVerdict {
-    if notes.trim().eq_ignore_ascii_case("no changes needed.")
-        || notes.trim().eq_ignore_ascii_case("no changes needed")
-    {
+    let t = notes.trim();
+    if t.eq_ignore_ascii_case("no changes needed.") || t.eq_ignore_ascii_case("no changes needed") {
         CriticVerdict::NoChangesNeeded
     } else {
         CriticVerdict::Refine { suggestions: notes }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plateau_needs_three_samples() {
+        assert!(!plateau_reached(&[]));
+        assert!(!plateau_reached(&[100]));
+        assert!(!plateau_reached(&[100, 90]));
+    }
+
+    #[test]
+    fn plateau_detects_stable_lengths() {
+        assert!(plateau_reached(&[400, 410, 420]));
+        assert!(plateau_reached(&[400, 380, 360]));
+    }
+
+    #[test]
+    fn plateau_rejects_volatile() {
+        assert!(!plateau_reached(&[400, 100, 410]));
+        assert!(!plateau_reached(&[400, 410, 100]));
     }
 }
